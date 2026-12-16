@@ -279,24 +279,34 @@ export class Game {
 
   syncPikemen() {
     const lvl = this.upgrades.barracks;
-    const desired = Math.min(8, lvl);
+    const desiredRegular = Math.min(8, lvl);
+    const desiredChamps = lvl >= 10 ? 2 : lvl >= 6 ? 1 : 0;
     const vet = this.getVeteranMultiplier();
     const baseRanks = Math.min(8, lvl);
     const extraRanks = Math.max(0, lvl - 8);
     const rankMult = Math.pow(1.18, Math.max(0, baseRanks - 1)) * Math.pow(1.28, extraRanks);
 
-    while (this.pikemen.length < desired) {
-      this.pikemen.push(new Pikeman(this.pikemen.length));
-    }
-    if (this.pikemen.length > desired) {
-      this.pikemen.length = desired;
-    }
+    const regulars = this.pikemen.filter((p) => !p.isChampion);
+    const champs = this.pikemen.filter((p) => p.isChampion);
+
+    while (regulars.length < desiredRegular) regulars.push(new Pikeman(regulars.length, false));
+    if (regulars.length > desiredRegular) regulars.length = desiredRegular;
+
+    while (champs.length < desiredChamps) champs.push(new Pikeman(8 + champs.length, true));
+    if (champs.length > desiredChamps) champs.length = desiredChamps;
+
+    this.pikemen = [...regulars, ...champs];
+
     for (const p of this.pikemen) {
       const prevMax = p.maxHp;
-      p.maxHp = Math.round(150 * rankMult * vet);
+      const hpBase = p.isChampion ? 620 : 150;
+      const dmgBase = p.isChampion ? 92 : 26;
+      p.maxHp = Math.round(hpBase * rankMult * vet);
       p.hp = p.alive ? Math.min(p.maxHp, p.hp + Math.max(0, p.maxHp - prevMax)) : 0;
-      p.damage = Math.round(26 * rankMult * vet);
-      p.attackRate = Math.max(0.5, 0.78 - Math.min(0.28, lvl * 0.025));
+      p.damage = Math.round(dmgBase * rankMult * vet);
+      p.attackRate = p.isChampion
+        ? Math.max(0.7, 1.05 - Math.min(0.35, lvl * 0.02))
+        : Math.max(0.5, 0.78 - Math.min(0.28, lvl * 0.025));
       if (!p.alive && this.phase === 'intermission') {
         p.alive = true;
         p.hp = p.maxHp;
@@ -817,15 +827,32 @@ export class Game {
         }
       }
 
-      if (target && bestDist <= 50) {
+      const reach = p.isChampion ? 68 : 50;
+      if (target && bestDist <= reach) {
         if (p.attackTimer <= 0) {
           p.attackTimer = p.attackRate / this.getDefenderHaste();
           p.swingAnim = 1;
-          // Pike thrust slows & shoves back charging Lancers and melee foes!
-          target.slowTimer = Math.max(target.slowTimer, 0.85);
-          const killed = target.takeDamage(p.damage, { knockbackX: 16 });
-          this.spawnSparks(target.x - 10, target.y - 26, '#1e1b18', 4);
-          if (killed) this.onEnemyKilled(target, false);
+          if (p.isChampion) {
+            // Giant Royal Champion AoE halberd cleave hits EVERY enemy within 72px!
+            this.spawnSparks(p.x + 28, p.y - 34, '#e9b23b', 9);
+            this.triggerShake(4, 0.12);
+            for (const e of this.enemies) {
+              if (e.state === 'dead' || e.state === 'grabbed' || e.state === 'flung' || e.state === 'climb' || e.state === 'glide') {
+                continue;
+              }
+              if (e.x >= p.x - 12 && e.x <= p.x + 76) {
+                e.slowTimer = Math.max(e.slowTimer, 1.3);
+                const killed = e.takeDamage(p.damage, { knockbackX: 34, knockbackY: e.canBeGrabbed ? -170 : 0 });
+                if (killed) this.onEnemyKilled(e, false);
+              }
+            }
+          } else {
+            // Pike thrust slows & shoves back charging Lancers and melee foes!
+            target.slowTimer = Math.max(target.slowTimer, 0.85);
+            const killed = target.takeDamage(p.damage, { knockbackX: 16 });
+            this.spawnSparks(target.x - 10, target.y - 26, '#1e1b18', 4);
+            if (killed) this.onEnemyKilled(target, false);
+          }
         }
       } else {
         const destX = target ? Math.min(CASTLE_X + 260, target.x - 36) : p.rallyX;
@@ -1000,14 +1027,17 @@ export class Game {
         if (e.attackTimer <= 0) {
           e.attackTimer = e.attackRate;
           e.swingAnim = 1;
-          // Armored shield reduces incoming melee damage by 35%
-          const taken = Math.max(1, Math.round(e.damage * 0.65));
+          // Champion has 50% heavy plate mitigation; regular pikemen have 35% shield armor
+          const dmgMult = blockingPikeman.isChampion ? 0.5 : 0.65;
+          const taken = Math.max(1, Math.round(e.damage * dmgMult));
           blockingPikeman.hp -= taken;
           blockingPikeman.hitFlash = 0.16;
           if (blockingPikeman.hp <= 0) {
             blockingPikeman.alive = false;
-            blockingPikeman.respawnTimer = Math.max(4, 8.5 - this.upgrades.barracks * 0.45);
-            this.spawnSparks(blockingPikeman.x, blockingPikeman.y - 24, '#28568a', 10);
+            blockingPikeman.respawnTimer = blockingPikeman.isChampion
+              ? Math.max(7, 13 - this.upgrades.barracks * 0.4)
+              : Math.max(4, 8.5 - this.upgrades.barracks * 0.45);
+            this.spawnSparks(blockingPikeman.x, blockingPikeman.y - 24, blockingPikeman.isChampion ? '#e9b23b' : '#28568a', 12);
           }
         }
         continue;

@@ -800,72 +800,144 @@ export class Renderer {
       if (!p.alive) continue;
       ctx.save();
       ctx.translate(p.x, p.y);
+      const s = p.isChampion ? 1.5 : 1.0;
+
       // Ground contact shadow
-      ctx.fillStyle = 'rgba(34, 29, 24, 0.16)';
+      ctx.fillStyle = 'rgba(34, 29, 24, 0.18)';
       ctx.beginPath();
-      ctx.ellipse(0, 1, 13, 3.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-      const stride = Math.sin(p.animPhase) * 7;
-      const thrust = p.swingAnim > 0 ? Math.sin(p.swingAnim * Math.PI) * 14 : 0;
-
-      ctx.strokeStyle = p.hitFlash > 0 ? '#c2352b' : '#1e1b18';
-      ctx.lineWidth = 2.8;
-      ctx.lineCap = 'round';
-
-      // Legs
-      ctx.beginPath();
-      ctx.moveTo(0, -17);
-      ctx.lineTo(-stride, 0);
-      ctx.moveTo(0, -17);
-      ctx.lineTo(stride, 0);
-      // Torso
-      ctx.moveTo(0, -17);
-      ctx.lineTo(2, -37);
-      ctx.stroke();
-
-      // Head + Cobalt Helmet
-      ctx.fillStyle = '#fbf7ee';
-      ctx.beginPath();
-      ctx.arc(2, -44, 7.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#28568a';
-      ctx.beginPath();
-      ctx.arc(2, -46, 8, Math.PI, 0);
-      ctx.fill();
-      ctx.stroke();
-
-      // Pike spear
-      ctx.strokeStyle = '#5c3c1e';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.moveTo(-10 + thrust, -28);
-      ctx.lineTo(34 + thrust, -34);
-      ctx.stroke();
-      // Spear tip
-      ctx.fillStyle = '#8b959e';
-      ctx.beginPath();
-      ctx.moveTo(34 + thrust, -34);
-      ctx.lineTo(44 + thrust, -35);
-      ctx.lineTo(34 + thrust, -30);
-      ctx.closePath();
+      ctx.ellipse(0, 1, 13 * s, 3.6 * s, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Cobalt phalanx shield once Barracks reaches Rank 4+
-      if (game.upgrades.barracks >= 4) {
+      const stride = Math.sin(p.animPhase) * 7 * s;
+      const swing = p.swingAnim > 0 ? Math.sin(p.swingAnim * Math.PI) : 0;
+
+      // Flowing cobalt & gold cape for Giant Royal Champion
+      if (p.isChampion) {
         ctx.fillStyle = '#28568a';
         ctx.strokeStyle = '#1e1b18';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.roundRect(6, -34, 9, 20, 3);
+        ctx.moveTo(-2, -36 * s);
+        ctx.lineTo(-22 * s, -6 * s);
+        ctx.lineTo(-6 * s, -8 * s);
+        ctx.closePath();
         ctx.fill();
         ctx.stroke();
       }
 
-      // Mini HP bar if injured
-      if (p.hp < p.maxHp) {
-        this._drawMiniBar(ctx, 0, -58, 28, p.hp / p.maxHp, '#28568a');
+      ctx.strokeStyle = p.hitFlash > 0 ? '#c2352b' : '#1e1b18';
+      ctx.lineWidth = p.isChampion ? 4.2 : 2.8;
+      ctx.lineCap = 'round';
+
+      // Legs & torso
+      ctx.beginPath();
+      ctx.moveTo(0, -17 * s);
+      ctx.lineTo(-stride, 0);
+      ctx.moveTo(0, -17 * s);
+      ctx.lineTo(stride, 0);
+      ctx.moveTo(0, -17 * s);
+      ctx.lineTo(2 * s, -37 * s);
+      ctx.stroke();
+
+      // Heavy iron breastplate on Champion
+      if (p.isChampion) {
+        ctx.fillStyle = '#4a5460';
+        ctx.strokeStyle = '#1e1b18';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.roundRect(-6 * s, -36 * s, 14 * s, 18 * s, 3);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Head + Cobalt Helmet (with golden crest on Champion!)
+      ctx.fillStyle = '#fbf7ee';
+      ctx.strokeStyle = p.hitFlash > 0 ? '#c2352b' : '#1e1b18';
+      ctx.lineWidth = p.isChampion ? 3 : 2.6;
+      ctx.beginPath();
+      ctx.arc(2 * s, -44 * s, 7.5 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = p.isChampion ? '#e9b23b' : '#28568a';
+      ctx.beginPath();
+      ctx.arc(2 * s, -46 * s, 8 * s, Math.PI, 0);
+      ctx.fill();
+      ctx.stroke();
+
+      if (p.isChampion) {
+        // Golden royal helm plume
+        ctx.strokeStyle = '#c98a1c';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(2 * s, -54 * s);
+        ctx.quadraticCurveTo(-8 * s, -62 * s, -14 * s, -52 * s);
+        ctx.stroke();
+
+        // Massive sweeping halberd / greatsword
+        ctx.save();
+        ctx.translate(10 * s, -30 * s);
+        ctx.rotate(-0.85 + swing * 1.55);
+        ctx.strokeStyle = '#5c3c1e';
+        ctx.lineWidth = 3.8;
+        ctx.beginPath();
+        ctx.moveTo(-6, 0);
+        ctx.lineTo(36 * s, -12 * s);
+        ctx.stroke();
+        // Broad steel halberd axe blade
+        ctx.fillStyle = '#a8b2bc';
+        ctx.strokeStyle = '#1e1b18';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(26 * s, -10 * s);
+        ctx.lineTo(42 * s, -16 * s);
+        ctx.lineTo(38 * s, 2 * s);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        // Heavy gilded kite shield
+        ctx.fillStyle = '#28568a';
+        ctx.strokeStyle = '#e9b23b';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.roundRect(7 * s, -34 * s, 11 * s, 24 * s, 4);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        const thrust = swing * 14;
+        // Pike spear
+        ctx.strokeStyle = '#5c3c1e';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(-10 + thrust, -28);
+        ctx.lineTo(34 + thrust, -34);
+        ctx.stroke();
+        // Spear tip
+        ctx.fillStyle = '#8b959e';
+        ctx.beginPath();
+        ctx.moveTo(34 + thrust, -34);
+        ctx.lineTo(44 + thrust, -35);
+        ctx.lineTo(34 + thrust, -30);
+        ctx.closePath();
+        ctx.fill();
+
+        // Cobalt phalanx shield once Barracks reaches Rank 4+
+        if (game.upgrades.barracks >= 4) {
+          ctx.fillStyle = '#28568a';
+          ctx.strokeStyle = '#1e1b18';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.roundRect(6, -34, 9, 20, 3);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+
+      // HP bar (always show for Giant Champion, or when injured for regular pikemen)
+      if (p.isChampion || p.hp < p.maxHp) {
+        this._drawMiniBar(ctx, 0, -58 * s, p.isChampion ? 56 : 28, p.hp / p.maxHp, p.isChampion ? '#e9b23b' : '#28568a');
       }
       ctx.restore();
     }

@@ -339,10 +339,22 @@ export const UPGRADE_DEFS = [
     isRepeatable: true,
     baseCost: 95,
     costScale: 1.55,
-    desc: (lvl) =>
-      lvl < 8
-        ? `Deploy another armored pikeman (${lvl}/8 phalanx) + ×1.18 HP & dmg/rank, faster respawn & shield armor.`
-        : `8/8 armored phalanx (Elite ×${Math.pow(1.28, lvl - 8).toFixed(2)} HP & dmg): next rank multiplies all 8 pikemen ×1.28.`,
+    desc: (lvl) => {
+      if (lvl < 5) {
+        return `Deploy another armored pikeman (${lvl}/8 phalanx) + ×1.18 HP & dmg/rank. Rank 6 unlocks a Giant Royal Champion!`;
+      }
+      if (lvl === 5) {
+        return 'Next (Rank 6): Unlocks a towering ROYAL CHAMPION (4× HP, 3.5× AoE cleave dmg, 50% armor) + 6th pikeman!';
+      }
+      if (lvl < 8) {
+        return `${lvl}/8 phalanx + 1 Royal Champion active! Rank 10 deploys a 2nd Giant Champion.`;
+      }
+      if (lvl === 9) {
+        return '8/8 phalanx + 1 Champion. Next (Rank 10): Deploys a 2ND GIANT ROYAL CHAMPION + ×1.28 HP & dmg!';
+      }
+      const champs = lvl >= 10 ? 2 : 1;
+      return `8/8 phalanx + ${champs} Giant Champion${champs > 1 ? 's' : ''} (Elite ×${Math.pow(1.28, lvl - 8).toFixed(2)}): next rank ×1.28 HP & dmg.`;
+    },
   },
   {
     id: 'abilities',

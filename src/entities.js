@@ -123,17 +123,18 @@ export class Enemy {
 }
 
 export class Pikeman {
-  constructor(slotIndex) {
+  constructor(slotIndex, isChampion = false) {
     this.id = nextId++;
     this.slotIndex = slotIndex;
-    this.rallyX = CASTLE_X + 38 + slotIndex * 24;
+    this.isChampion = isChampion;
+    this.rallyX = isChampion ? CASTLE_X + 210 + (slotIndex - 8) * 34 : CASTLE_X + 38 + slotIndex * 22;
     this.x = CASTLE_X + 12;
     this.y = GROUND_Y;
-    this.maxHp = 150;
+    this.maxHp = isChampion ? 600 : 150;
     this.hp = this.maxHp;
-    this.damage = 26;
-    this.speed = 96;
-    this.attackRate = 0.78;
+    this.damage = isChampion ? 90 : 26;
+    this.speed = isChampion ? 84 : 96;
+    this.attackRate = isChampion ? 1.05 : 0.78;
     this.attackTimer = 0;
     this.animPhase = Math.random() * Math.PI * 2;
     this.swingAnim = 0;

@@ -351,8 +351,12 @@ export const UPGRADE_DEFS = [
     isRepeatable: true,
     baseCost: 105,
     costScale: 1.6,
-    desc: (lvl) =>
-      `×1.25 compounding power to Volley, Tar, Catapult & Gate Slam (now ×${Math.pow(1.25, lvl).toFixed(2)}) + shorter cooldowns.`,
+    desc: (lvl) => {
+      const cd = (l) => (1.5 + (14 - 1.5) * Math.pow(0.88, l)).toFixed(1);
+      return lvl === 0
+        ? `×1.25 compounding power to Volley, Tar, Catapult & Gate Slam + progressively shorter cooldowns (Volley ${cd(0)}s → ${cd(1)}s).`
+        : `Active: ×${Math.pow(1.25, lvl).toFixed(2)} power, Volley ${cd(lvl)}s CD. Next: ×1.25 power & ${cd(lvl + 1)}s CD.`;
+    },
   },
   {
     id: 'ballista',

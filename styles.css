@@ -230,6 +230,53 @@ body {
   font-weight: 700;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.cheat-warp {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 6px;
+  background: var(--gold-tint);
+  border: 1px solid rgba(166, 111, 20, 0.45);
+  border-radius: var(--radius-sm);
+}
+
+.cheat-wave-input {
+  width: 58px;
+  padding: 2px 5px;
+  background: var(--paper-elevated);
+  color: var(--ink);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 4px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.cheat-warp-btn {
+  padding: 3px 8px;
+  background: var(--ink);
+  color: var(--paper-elevated);
+  border: 0;
+  border-radius: 4px;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.cheat-warp-btn:hover {
+  background: #362f28;
+}
+
 /* Interactive Controls */
 button {
   font-family: inherit;

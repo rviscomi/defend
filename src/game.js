@@ -229,8 +229,18 @@ export class Game {
     this.gold = Math.max(this.gold, 999999999);
     sound.playVictory();
     this.saveRun();
-    this.callbacks.onWaveBanner('KONAMI CODE!', 'Unlimited Gold Unlocked');
+    this.callbacks.onWaveBanner('KONAMI CODE!', 'Unlimited Gold & Wave Warp Unlocked');
     this.callbacks.onHudUpdate(this);
+  }
+
+  warpToWave(waveNum) {
+    if (!this.unlimitedGold) return false;
+    const target = Math.max(1, Math.min(999, Math.floor(Number(waveNum) || 1)));
+    this.endlessMode = target > CAMPAIGN_WAVES;
+    this.paused = false;
+    this.castleHp = this.castleMaxHp;
+    this.startWave(target);
+    return true;
   }
 
   canAffordAnyUpgrade() {

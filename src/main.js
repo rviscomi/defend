@@ -17,6 +17,8 @@ const hudCondition = document.getElementById('hud-condition');
 const hudConditionText = document.getElementById('hud-condition-text');
 const hudCombo = document.getElementById('hud-combo');
 const hudComboText = document.getElementById('hud-combo-text');
+const cheatWarpForm = document.getElementById('cheat-warp');
+const cheatWaveInput = document.getElementById('cheat-wave-input');
 
 const btnSound = document.getElementById('btn-sound');
 const iconSoundOn = document.getElementById('icon-sound-on');
@@ -239,6 +241,12 @@ function syncHud(g) {
     hudComboText.textContent = `${mult.toFixed(1).replace('.0', '')}× Combo (${g.combo})`;
   } else {
     hudCombo.hidden = true;
+  }
+
+  // Konami Code Wave Warp control
+  cheatWarpForm.hidden = !g.unlimitedGold || g.phase === 'title';
+  if (g.unlimitedGold && document.activeElement !== cheatWaveInput) {
+    cheatWaveInput.placeholder = `W${g.wave}`;
   }
 
   // Tools & canvas cursor class
@@ -527,6 +535,20 @@ helpDialog.addEventListener('command', (e) => {
   }
 });
 
+cheatWarpForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const target = parseInt(cheatWaveInput.value, 10);
+  if (!Number.isFinite(target) || target < 1) return;
+  if (armoryDialog.open) armoryDialog.close();
+  if (helpDialog.open) helpDialog.close();
+  if (endDialog.open) endDialog.close();
+  pausedByModal = false;
+  game.warpToWave(target);
+  cheatWaveInput.value = '';
+  cheatWaveInput.blur();
+  syncHud(game);
+});
+
 btnArmory.addEventListener('click', openArmory);
 
 btnArmoryNext.addEventListener('click', () => {
@@ -610,6 +632,9 @@ const KONAMI_SEQ = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft',
 let konamiIdx = 0;
 
 window.addEventListener('keydown', (e) => {
+  // Don't hijack typing when entering a wave number in the Konami warp input
+  if (document.activeElement === cheatWaveInput) return;
+
   // Track Konami Code sequence (works during gameplay and inside Armory!)
   const expected = KONAMI_SEQ[konamiIdx];
   const pressed = e.key.length === 1 ? e.key.toLowerCase() : e.key;

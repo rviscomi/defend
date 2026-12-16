@@ -8,6 +8,37 @@ export const GRAVITY = 980; // px/s^2
 
 export const CAMPAIGN_WAVES = 10;
 
+const COMPACT_UNITS = [
+  [1e21, 'Sx'],
+  [1e18, 'Qi'],
+  [1e15, 'Q'],
+  [1e12, 'T'],
+  [1e9, 'B'],
+  [1e6, 'M'],
+  [1e3, 'K'],
+];
+
+export function formatCompact(n) {
+  if (!Number.isFinite(n)) return '∞';
+  const abs = Math.abs(n);
+  if (abs < 10000) return Math.round(n).toLocaleString();
+  if (abs >= 1e24) return n.toExponential(1).replace('+', '');
+  for (const [threshold, suffix] of COMPACT_UNITS) {
+    if (abs >= threshold) {
+      const scaled = n / threshold;
+      const str = Math.abs(scaled) >= 100 ? Math.round(scaled).toString() : scaled.toFixed(1).replace(/\.0$/, '');
+      return `${str}${suffix}`;
+    }
+  }
+  return Math.round(n).toLocaleString();
+}
+
+export function formatMult(n) {
+  if (!Number.isFinite(n)) return '∞';
+  if (n >= 1000) return formatCompact(n);
+  return n >= 100 ? n.toFixed(1) : n.toFixed(2);
+}
+
 export const ENEMY_TYPES = {
   footman: {
     name: 'Footman',
@@ -235,7 +266,7 @@ export const UPGRADE_DEFS = [
         5: 'Next: ×1.22 dmg + Triple Fan & Pierce 2',
         6: 'Next: ×1.22 dmg + Quad Explosive Fire-Arrows!',
       };
-      const mult = Math.pow(1.22, lvl).toFixed(2);
+      const mult = formatMult(Math.pow(1.22, lvl));
       const perks = `×${mult} dmg${lvl >= 3 ? `, Pierce ${lvl >= 6 ? 2 : 1}` : ''}${lvl >= 7 ? ', Quad Explosive' : lvl >= 6 ? ', Triple Fan' : lvl >= 5 ? ', Twin Shot' : ''}`;
       return `Active: ${perks}. ${milestones[lvl] || 'Next: ×1.22 compounding arrow dmg.'}`;
     },
@@ -263,7 +294,7 @@ export const UPGRADE_DEFS = [
     baseCost: 80,
     costScale: 1.52,
     desc: (lvl) =>
-      `×1.18 compounding Max Wall HP per rank (now ×${Math.pow(1.18, lvl).toFixed(2)}), restores the added HP immediately.`,
+      `×1.18 compounding Max Wall HP per rank (now ×${formatMult(Math.pow(1.18, lvl))}), restores the added HP immediately.`,
   },
   {
     id: 'moat',
@@ -274,10 +305,10 @@ export const UPGRADE_DEFS = [
     costScale: 1.6,
     desc: (lvl) => {
       const nextSlow = Math.min(70, 28 + (lvl + 1) * 12);
-      const nextDps = Math.round(12 * Math.pow(1.28, lvl));
+      const nextDps = formatCompact(Math.round(12 * Math.pow(1.28, lvl)));
       return lvl === 0
         ? `Dig a spiked moat before the gate — slows ground troops (${nextSlow}%) and deals ${nextDps} base DPS.`
-        : `Active: ${Math.min(70, 28 + lvl * 12)}% slow, ${Math.round(12 * Math.pow(1.28, lvl - 1))} base DPS. Next: ×1.28 compounding DPS (${nextDps}).`;
+        : `Active: ${Math.min(70, 28 + lvl * 12)}% slow, ${formatCompact(Math.round(12 * Math.pow(1.28, lvl - 1)))} base DPS. Next: ×1.28 compounding DPS (${nextDps}).`;
     },
   },
   {
@@ -288,10 +319,10 @@ export const UPGRADE_DEFS = [
     baseCost: 95,
     costScale: 1.58,
     desc: (lvl) => {
-      const nextDmg = Math.round(32 * Math.pow(1.28, lvl));
+      const nextDmg = formatCompact(Math.round(32 * Math.pow(1.28, lvl)));
       return lvl === 0
         ? `Bolt iron spikes to your wall — deals ${nextDmg} thorns damage when enemies strike your gate.`
-        : `Active: ${Math.round(32 * Math.pow(1.28, lvl - 1))} base thorns. Next: ×1.28 compounding thorns (${nextDmg}).`;
+        : `Active: ${formatCompact(Math.round(32 * Math.pow(1.28, lvl - 1)))} base thorns. Next: ×1.28 compounding thorns (${nextDmg}).`;
     },
   },
   {
@@ -305,7 +336,7 @@ export const UPGRADE_DEFS = [
       if (lvl === 0) {
         return 'Mount fire braziers — ignites Tower Archer arrows, boosts Tar & Fire Volley ×1.20/rank, and extends Boiling Tar.';
       }
-      const mult = Math.pow(1.2, lvl).toFixed(2);
+      const mult = formatMult(Math.pow(1.2, lvl));
       const tarSec = Math.min(12, lvl * 2.5).toFixed(1).replace('.0', '');
       return `Active: ×${mult} fire dmg (Archers, Tar & Volley), Tar +${tarSec}s. Next: ×1.20 compounding fire dmg.`;
     },
@@ -322,7 +353,7 @@ export const UPGRADE_DEFS = [
       if (lvl === 0) {
         return 'Counters War Drummers: cuts enemy drum healing (-40%), strips rally haste, and tolls a battlefield-wide Dread slow & sonic pulse.';
       }
-      const dmg = Math.round(45 * Math.pow(1.24, lvl - 1));
+      const dmg = formatCompact(Math.round(45 * Math.pow(1.24, lvl - 1)));
       return `Active: -${cut(lvl)}% drum heal, strips rally, ${dmg} base toll dmg (2.5× vs Drummers). Next: -${cut(lvl + 1)}% heal & ×1.24 toll dmg.`;
     },
   },
@@ -334,7 +365,7 @@ export const UPGRADE_DEFS = [
     baseCost: 120,
     costScale: 1.65,
     desc: (lvl) =>
-      `Gilded vault: ×${Math.pow(1.14, lvl + 1).toFixed(2)} compounding kill gold${lvl > 0 ? ` (now ×${Math.pow(1.14, lvl).toFixed(2)})` : ''} & scaling wave bonus.`,
+      `Gilded vault: ×${formatMult(Math.pow(1.14, lvl + 1))} compounding kill gold${lvl > 0 ? ` (now ×${formatMult(Math.pow(1.14, lvl))})` : ''} & scaling wave bonus.`,
   },
   {
     id: 'towerArchers',
@@ -346,7 +377,7 @@ export const UPGRADE_DEFS = [
     desc: (lvl) =>
       lvl < 12
         ? `Station another stick archer on your battlements & wall gallery (${lvl}/12 active) + ×1.12 archer dmg/rank.`
-        : `12/12 archers active (Elite ×${Math.pow(1.24, lvl - 12).toFixed(2)} dmg): next rank multiplies all 12 archers' dmg ×1.24.`,
+        : `12/12 archers active (Elite ×${formatMult(Math.pow(1.24, lvl - 12))} dmg): next rank multiplies all 12 archers' dmg ×1.24.`,
   },
   {
     id: 'barracks',
@@ -369,7 +400,7 @@ export const UPGRADE_DEFS = [
         return '8/8 phalanx + 1 Champion. Next (Rank 10): Deploys a 2ND GIANT ROYAL CHAMPION + ×1.28 HP & dmg!';
       }
       const champs = lvl >= 10 ? 2 : 1;
-      return `8/8 phalanx + ${champs} Giant Champion${champs > 1 ? 's' : ''} (Elite ×${Math.pow(1.28, lvl - 8).toFixed(2)}): next rank ×1.28 HP & dmg.`;
+      return `8/8 phalanx + ${champs} Giant Champion${champs > 1 ? 's' : ''} (Elite ×${formatMult(Math.pow(1.28, lvl - 8))}): next rank ×1.28 HP & dmg.`;
     },
   },
   {
@@ -383,7 +414,7 @@ export const UPGRADE_DEFS = [
       const cd = (l) => (0.5 + (14 - 0.5) * Math.pow(0.88, l)).toFixed(1);
       return lvl === 0
         ? `×1.25 compounding power to Volley, Tar, Catapult & Gate Slam + progressively shorter cooldowns (Volley ${cd(0)}s → ${cd(1)}s).`
-        : `Active: ×${Math.pow(1.25, lvl).toFixed(2)} power, Volley ${cd(lvl)}s CD. Next: ×1.25 power & ${cd(lvl + 1)}s CD.`;
+        : `Active: ×${formatMult(Math.pow(1.25, lvl))} power, Volley ${cd(lvl)}s CD. Next: ×1.25 power & ${cd(lvl + 1)}s CD.`;
     },
   },
   {
@@ -396,7 +427,7 @@ export const UPGRADE_DEFS = [
     desc: (lvl) =>
       lvl === 0
         ? 'Mount a heavy turret firing piercing bolts with 1.5× siege/boss damage.'
-        : `Rank ${lvl} (${Math.round(95 * Math.pow(1.25, lvl - 1))} base dmg): next rank multiplies bolt dmg ×1.25.`,
+        : `Rank ${lvl} (${formatCompact(Math.round(95 * Math.pow(1.25, lvl - 1)))} base dmg): next rank multiplies bolt dmg ×1.25.`,
   },
   {
     id: 'mortar',
@@ -408,7 +439,7 @@ export const UPGRADE_DEFS = [
     desc: (lvl) =>
       lvl === 0
         ? 'Auto-lob explosive Greek Fire bombs onto the densest enemy cluster.'
-        : `Rank ${lvl} (${Math.round(75 * Math.pow(1.25, lvl - 1))} base AoE): next rank multiplies bomb dmg ×1.25.`,
+        : `Rank ${lvl} (${formatCompact(Math.round(75 * Math.pow(1.25, lvl - 1)))} base AoE): next rank multiplies bomb dmg ×1.25.`,
   },
   {
     id: 'masons',
@@ -428,7 +459,7 @@ export const UPGRADE_DEFS = [
     costScale: 1.65,
     isRepeatable: true,
     desc: (lvl) =>
-      `Compounding mastery (Rank ${lvl}): ×${Math.pow(1.14, lvl).toFixed(2)} dmg to ALL weapons, turrets, moat, spikes & abilities.`,
+      `Compounding mastery (Rank ${lvl}): ×${formatMult(Math.pow(1.14, lvl))} dmg to ALL weapons, turrets, moat, spikes & abilities.`,
   },
   {
     id: 'warhorn',
@@ -463,7 +494,7 @@ export const UPGRADE_DEFS = [
           ? 'Rank 1: Single beam. Next: TWIN BEAMS + ×1.30 compounding DPS!'
           : lvl === 2
             ? 'Rank 2: Twin beams. Next: TRIPLE BEAMS + ×1.30 compounding DPS!'
-            : `Rank ${lvl}: Triple beams (${Math.round(110 * Math.pow(1.3, lvl - 1))} base DPS/beam). Next: ×1.30 compounding DPS!`,
+            : `Rank ${lvl}: Triple beams (${formatCompact(Math.round(110 * Math.pow(1.3, lvl - 1)))} base DPS/beam). Next: ×1.30 compounding DPS!`,
   },
   {
     id: 'aegis',
@@ -480,8 +511,8 @@ export const UPGRADE_DEFS = [
       }
       const curDr = dr(lvl);
       const nextDr = dr(lvl + 1);
-      const shock = Math.round(55 * Math.pow(1.28, lvl - 1));
-      return `Active: -${curDr}% dmg taken, ×${Math.pow(1.15, lvl).toFixed(2)} HP, ${shock} base shock. Next: -${nextDr}% dmg, ×1.15 HP, ×1.28 shock!`;
+      const shock = formatCompact(Math.round(55 * Math.pow(1.28, lvl - 1)));
+      return `Active: -${curDr}% dmg taken, ×${formatMult(Math.pow(1.15, lvl))} HP, ${shock} base shock. Next: -${nextDr}% dmg, ×1.15 HP, ×1.28 shock!`;
     },
   },
   {

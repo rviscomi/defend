@@ -3,6 +3,7 @@ import {
   CAMPAIGN_WAVES,
   CASTLE_TOP_Y,
   CASTLE_X,
+  formatCompact,
   GRAVITY,
   GROUND_Y,
   SIEGE_CONDITIONS,
@@ -1416,9 +1417,9 @@ export class Game {
 
       if (isHeadshot) {
         this.headshots++;
-        this.floatingTexts.push(new FloatingText(e.x, e.y - e.spec.height - 14, `HEADSHOT! -${dmg}`, '#c2352b', 1.12));
+        this.floatingTexts.push(new FloatingText(e.x, e.y - e.spec.height - 14, `HEADSHOT! -${formatCompact(dmg)}`, '#c2352b', 1.12));
       } else if (p.owner === 'player') {
-        this.floatingTexts.push(new FloatingText(e.x, e.y - e.spec.height - 6, `-${dmg}`, '#1e1b18', 0.88));
+        this.floatingTexts.push(new FloatingText(e.x, e.y - e.spec.height - 6, `-${formatCompact(dmg)}`, '#1e1b18', 0.88));
       }
 
       if (killed) {
@@ -1497,7 +1498,7 @@ export class Game {
     this.score += scoreGain;
     sound.playCoin();
 
-    const label = customTag ? `${customTag} +${goldGain}g` : `+${goldGain}g`;
+    const label = customTag ? `${customTag} +${formatCompact(goldGain)}g` : `+${formatCompact(goldGain)}g`;
     this.floatingTexts.push(new FloatingText(e.x, e.y - 28, label, '#9c670b', 0.92));
   }
 
@@ -1557,7 +1558,7 @@ export class Game {
     this.phase = 'intermission';
     this.saveRun();
     sound.playVictory();
-    this.callbacks.onWaveBanner(`WAVE ${this.wave} CLEARED!`, `+${bonus.toLocaleString()} Gold Treasury Bonus`);
+    this.callbacks.onWaveBanner(`WAVE ${this.wave} CLEARED!`, `+${formatCompact(bonus)} Gold Treasury Bonus`);
     this.callbacks.onWaveClear(this, bonus);
   }
 

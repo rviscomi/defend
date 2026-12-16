@@ -1,4 +1,4 @@
-import { CAMPAIGN_WAVES, UPGRADE_DEFS } from './constants.js';
+import { CAMPAIGN_WAVES, formatCompact, UPGRADE_DEFS } from './constants.js';
 import { sound } from './audio.js';
 import { createUpgradeArt } from './cardArt.js';
 import { Game } from './game.js';
@@ -155,7 +155,7 @@ function updateHighscoreBanner() {
     const mode = saved.difficulty === 'hardcore' ? 'Hardcore' : 'Standard';
     const nextW = saved.phase === 'intermission' ? saved.wave + 1 : saved.wave;
     btnResume.hidden = false;
-    btnResume.textContent = `Resume Wave ${nextW} (${mode} · ${saved.gold.toLocaleString()}g)`;
+    btnResume.textContent = `Resume Wave ${nextW} (${mode} · ${saved.unlimitedGold ? '∞' : `${formatCompact(saved.gold)}g`})`;
     btnStart.className = 'secondary-btn';
     btnStart.textContent = 'Start New Run';
   } else {
@@ -182,7 +182,7 @@ function handleWaveClear(g, bonus) {
   btnNextWave.hidden = false;
   armoryWaveSummary.textContent =
     bonus > 0
-      ? `Wave ${g.wave} cleared (+${bonus.toLocaleString()}g bonus)! Upgrade your keep before Wave ${g.wave + 1}.`
+      ? `Wave ${g.wave} cleared (+${formatCompact(bonus)}g bonus)! Upgrade your keep before Wave ${g.wave + 1}.`
       : `Resumed after Wave ${g.wave}! Upgrade your keep before Wave ${g.wave + 1}.`;
   clearTimeout(armoryAutoOpenTimer);
   armoryAutoOpenTimer = setTimeout(() => {
@@ -196,15 +196,15 @@ function syncHud(g) {
   // Wall HP (native <progress>)
   const pct = Math.max(0, Math.min(100, (g.castleHp / g.castleMaxHp) * 100));
   const roundedHp = Math.ceil(g.castleHp);
-  hudHpText.textContent = `${roundedHp.toLocaleString()} / ${g.castleMaxHp.toLocaleString()}`;
+  hudHpText.textContent = `${formatCompact(roundedHp)} / ${formatCompact(g.castleMaxHp)}`;
   hudHpBar.max = g.castleMaxHp;
   hudHpBar.value = roundedHp;
   hudHpBar.classList.toggle('warn', pct <= 55 && pct > 25);
   hudHpBar.classList.toggle('danger', pct <= 25);
 
   // Gold & Score
-  hudGold.textContent = g.unlimitedGold ? '∞' : g.gold.toLocaleString();
-  hudScore.textContent = g.score.toLocaleString();
+  hudGold.textContent = g.unlimitedGold ? '∞' : formatCompact(g.gold);
+  hudScore.textContent = formatCompact(g.score);
 
   // Wave status
   hudWaveLabel.textContent = g.endlessMode ? `Endless Wave ${g.wave}` : `Wave ${g.wave} / ${CAMPAIGN_WAVES}`;
@@ -282,7 +282,7 @@ const ARMORY_CATEGORIES = {
 };
 
 function renderArmory() {
-  armoryGold.textContent = game.unlimitedGold ? '∞' : game.gold.toLocaleString();
+  armoryGold.textContent = game.unlimitedGold ? '∞' : formatCompact(game.gold);
   btnArmoryNext.hidden = game.phase !== 'intermission';
 
   const visibleDefs =
@@ -339,7 +339,7 @@ function renderArmory() {
     if (!maxed && !fullHp) {
       const priceSpan = document.createElement('span');
       priceSpan.className = 'price';
-      priceSpan.textContent = `${cost.toLocaleString()}g`;
+      priceSpan.textContent = `${formatCompact(cost)}g`;
       buyBtn.append(priceSpan);
     }
 
@@ -356,8 +356,8 @@ function renderArmory() {
       const sellBtn = document.createElement('button');
       sellBtn.type = 'button';
       sellBtn.className = 'upgrade-sell-btn';
-      sellBtn.title = `Sell 1 rank for ${sellValue} gold (75% refund)`;
-      sellBtn.textContent = `Sell +${sellValue.toLocaleString()}g`;
+      sellBtn.title = `Sell 1 rank for ${formatCompact(sellValue)} gold (75% refund)`;
+      sellBtn.textContent = `Sell +${formatCompact(sellValue)}g`;
       sellBtn.addEventListener('click', () => {
         if (game.sellUpgrade(def.id)) {
           renderArmory();

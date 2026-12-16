@@ -145,8 +145,8 @@ export class Game {
 
   getAbilityCooldownMax(key) {
     const base = ABILITY_BASE[key].cooldown;
-    // Smooth asymptotic reduction every rank (approaches 1.5s floor without an abrupt wall)
-    return 1.5 + (base - 1.5) * Math.pow(0.88, this.upgrades.abilities);
+    // Smooth asymptotic reduction every rank toward a 0.5s floor
+    return 0.5 + (base - 0.5) * Math.pow(0.88, this.upgrades.abilities);
   }
 
   getVeteranMultiplier() {

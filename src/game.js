@@ -804,9 +804,9 @@ export class Game {
     if (this.bellTimer <= 0) {
       this.bellTimer = Math.max(3.6, 7.2 - lvl * 0.45);
       this.bellSwing = 1.0;
-      const bellX = 62;
-      const bellY = this.upgrades.wallFortify >= 1 ? CASTLE_TOP_Y - 128 : CASTLE_TOP_Y - 38;
-      this.bellWaves.push({ x: bellX, y: bellY, radius: 20, maxRadius: 960, life: 0.7, maxLife: 0.7 });
+      const bellX = 132;
+      const bellY = CASTLE_TOP_Y - 125;
+      this.bellWaves.push({ x: bellX, y: bellY, radius: 24, maxRadius: 980, life: 0.75, maxLife: 0.75 });
       sound.playWaveHorn();
 
       const baseDmg = 45 * Math.pow(1.24, lvl - 1) * this.getVeteranMultiplier();

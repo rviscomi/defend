@@ -504,48 +504,57 @@ export class Renderer {
 
   drawBelltower(ctx, game) {
     if (!game.upgrades.belltower) return;
-    const bx = 62;
-    const baseY = game.upgrades.wallFortify >= 1 ? CASTLE_TOP_Y - 110 : CASTLE_TOP_Y - 16;
+    // Dedicated tall stone belfry spire rising prominently above the keep
+    const bx = 132;
+    const baseY = CASTLE_TOP_Y;
+    const belfryFloor = CASTLE_TOP_Y - 102;
+    const belfryTop = CASTLE_TOP_Y - 144;
 
     ctx.save();
-    // Timber belfry arch frame
+    // Stone tower shaft
+    ctx.fillStyle = '#d4c9b4';
     ctx.strokeStyle = '#1e1b18';
+    ctx.lineWidth = 2.4;
+    ctx.fillRect(bx - 18, belfryFloor, 36, baseY - belfryFloor);
+    ctx.strokeRect(bx - 18, belfryFloor, 36, baseY - belfryFloor);
+
+    // Tall timber belfry pillars
     ctx.fillStyle = '#5c3c1e';
-    ctx.lineWidth = 2.2;
-    ctx.fillRect(bx - 16, baseY - 34, 4, 34);
-    ctx.strokeRect(bx - 16, baseY - 34, 4, 34);
-    ctx.fillRect(bx + 12, baseY - 34, 4, 34);
-    ctx.strokeRect(bx + 12, baseY - 34, 4, 34);
-    // Pointed belfry roof
+    ctx.fillRect(bx - 18, belfryTop, 5, belfryFloor - belfryTop);
+    ctx.strokeRect(bx - 18, belfryTop, 5, belfryFloor - belfryTop);
+    ctx.fillRect(bx + 13, belfryTop, 5, belfryFloor - belfryTop);
+    ctx.strokeRect(bx + 13, belfryTop, 5, belfryFloor - belfryTop);
+
+    // Pointed dark-slate Gothic spire roof
     ctx.fillStyle = '#3e444c';
     ctx.beginPath();
-    ctx.moveTo(bx - 21, baseY - 32);
-    ctx.lineTo(bx, baseY - 48);
-    ctx.lineTo(bx + 21, baseY - 32);
+    ctx.moveTo(bx - 25, belfryTop + 2);
+    ctx.lineTo(bx, belfryTop - 32);
+    ctx.lineTo(bx + 25, belfryTop + 2);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Swinging bronze Great Bell
+    // Iron crossbeam & large swinging bronze Great Bell
     ctx.save();
-    ctx.translate(bx, baseY - 30);
-    const swingAngle = game.bellSwing > 0 ? Math.sin(game.bellSwing * Math.PI * 3) * 0.45 * game.bellSwing : 0;
+    ctx.translate(bx, belfryTop + 6);
+    const swingAngle = game.bellSwing > 0 ? Math.sin(game.bellSwing * Math.PI * 3) * 0.5 * game.bellSwing : 0;
     ctx.rotate(swingAngle);
-    ctx.fillStyle = '#c98a1c';
+    ctx.fillStyle = '#d99b26';
     ctx.strokeStyle = '#1e1b18';
-    ctx.lineWidth = 1.8;
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.moveTo(-5, 0);
-    ctx.quadraticCurveTo(-8, 12, -10, 17);
-    ctx.lineTo(10, 17);
-    ctx.quadraticCurveTo(8, 12, 5, 0);
+    ctx.moveTo(-7, 0);
+    ctx.quadraticCurveTo(-11, 16, -14, 24);
+    ctx.lineTo(14, 24);
+    ctx.quadraticCurveTo(11, 16, 7, 0);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
     // Clapper
     ctx.fillStyle = '#221d18';
     ctx.beginPath();
-    ctx.arc(0, 19, 2.5, 0, Math.PI * 2);
+    ctx.arc(0, 27, 3.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
@@ -553,12 +562,12 @@ export class Renderer {
     for (const bw of game.bellWaves || []) {
       const alpha = Math.max(0, bw.life / bw.maxLife);
       ctx.save();
-      ctx.globalAlpha = alpha * 0.55;
+      ctx.globalAlpha = alpha * 0.65;
       ctx.strokeStyle = '#274f7d';
-      ctx.lineWidth = 3.5 * alpha + 1;
-      ctx.setLineDash([12, 6]);
+      ctx.lineWidth = 4.5 * alpha + 1.2;
+      ctx.setLineDash([14, 6]);
       ctx.beginPath();
-      ctx.arc(bw.x, bw.y, bw.radius, -Math.PI * 0.18, Math.PI * 0.38);
+      ctx.arc(bw.x, bw.y, bw.radius, -Math.PI * 0.16, Math.PI * 0.36);
       ctx.stroke();
       ctx.restore();
     }

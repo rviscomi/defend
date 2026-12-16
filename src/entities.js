@@ -126,14 +126,14 @@ export class Pikeman {
   constructor(slotIndex) {
     this.id = nextId++;
     this.slotIndex = slotIndex;
-    this.rallyX = CASTLE_X + 46 + slotIndex * 28;
+    this.rallyX = CASTLE_X + 38 + slotIndex * 24;
     this.x = CASTLE_X + 12;
     this.y = GROUND_Y;
-    this.maxHp = 115;
+    this.maxHp = 150;
     this.hp = this.maxHp;
-    this.damage = 19;
-    this.speed = 86;
-    this.attackRate = 0.85;
+    this.damage = 26;
+    this.speed = 96;
+    this.attackRate = 0.78;
     this.attackTimer = 0;
     this.animPhase = Math.random() * Math.PI * 2;
     this.swingAnim = 0;

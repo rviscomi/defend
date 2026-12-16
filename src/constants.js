@@ -340,9 +340,9 @@ export const UPGRADE_DEFS = [
     baseCost: 95,
     costScale: 1.55,
     desc: (lvl) =>
-      lvl < 4
-        ? `Train stick pikemen who sortie to hold back invaders (${lvl}/4 squad size).`
-        : `4/4 squad active (Elite ×${Math.pow(1.24, lvl - 4).toFixed(2)} HP & dmg): next rank multiplies both ×1.24.`,
+      lvl < 8
+        ? `Deploy another armored pikeman (${lvl}/8 phalanx) + ×1.18 HP & dmg/rank, faster respawn & shield armor.`
+        : `8/8 armored phalanx (Elite ×${Math.pow(1.28, lvl - 8).toFixed(2)} HP & dmg): next rank multiplies all 8 pikemen ×1.28.`,
   },
   {
     id: 'abilities',

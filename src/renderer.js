@@ -852,6 +852,17 @@ export class Renderer {
       ctx.closePath();
       ctx.fill();
 
+      // Cobalt phalanx shield once Barracks reaches Rank 4+
+      if (game.upgrades.barracks >= 4) {
+        ctx.fillStyle = '#28568a';
+        ctx.strokeStyle = '#1e1b18';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(6, -34, 9, 20, 3);
+        ctx.fill();
+        ctx.stroke();
+      }
+
       // Mini HP bar if injured
       if (p.hp < p.maxHp) {
         this._drawMiniBar(ctx, 0, -58, 28, p.hp / p.maxHp, '#28568a');

@@ -277,10 +277,13 @@ export class Game {
   }
 
   syncPikemen() {
-    const desired = Math.min(4, this.upgrades.barracks);
+    const lvl = this.upgrades.barracks;
+    const desired = Math.min(8, lvl);
     const vet = this.getVeteranMultiplier();
-    const extraRanks = Math.max(0, this.upgrades.barracks - 4);
-    const eliteMult = Math.pow(1.24, extraRanks);
+    const baseRanks = Math.min(8, lvl);
+    const extraRanks = Math.max(0, lvl - 8);
+    const rankMult = Math.pow(1.18, Math.max(0, baseRanks - 1)) * Math.pow(1.28, extraRanks);
+
     while (this.pikemen.length < desired) {
       this.pikemen.push(new Pikeman(this.pikemen.length));
     }
@@ -288,9 +291,11 @@ export class Game {
       this.pikemen.length = desired;
     }
     for (const p of this.pikemen) {
-      p.maxHp = Math.round((115 + Math.min(3, Math.max(0, this.upgrades.barracks - 1)) * 25) * eliteMult * vet);
-      p.hp = Math.min(p.hp, p.maxHp);
-      p.damage = Math.round((19 + Math.min(3, Math.max(0, this.upgrades.barracks - 1)) * 5) * eliteMult * vet);
+      const prevMax = p.maxHp;
+      p.maxHp = Math.round(150 * rankMult * vet);
+      p.hp = p.alive ? Math.min(p.maxHp, p.hp + Math.max(0, p.maxHp - prevMax)) : 0;
+      p.damage = Math.round(26 * rankMult * vet);
+      p.attackRate = Math.max(0.5, 0.78 - Math.min(0.28, lvl * 0.025));
       if (!p.alive && this.phase === 'intermission') {
         p.alive = true;
         p.hp = p.maxHp;
@@ -811,11 +816,13 @@ export class Game {
         }
       }
 
-      if (target && bestDist <= 46) {
+      if (target && bestDist <= 50) {
         if (p.attackTimer <= 0) {
-          p.attackTimer = p.attackRate;
+          p.attackTimer = p.attackRate / this.getDefenderHaste();
           p.swingAnim = 1;
-          const killed = target.takeDamage(p.damage, { knockbackX: 8 });
+          // Pike thrust slows & shoves back charging Lancers and melee foes!
+          target.slowTimer = Math.max(target.slowTimer, 0.85);
+          const killed = target.takeDamage(p.damage, { knockbackX: 16 });
           this.spawnSparks(target.x - 10, target.y - 26, '#1e1b18', 4);
           if (killed) this.onEnemyKilled(target, false);
         }
@@ -992,11 +999,13 @@ export class Game {
         if (e.attackTimer <= 0) {
           e.attackTimer = e.attackRate;
           e.swingAnim = 1;
-          blockingPikeman.hp -= e.damage;
+          // Armored shield reduces incoming melee damage by 35%
+          const taken = Math.max(1, Math.round(e.damage * 0.65));
+          blockingPikeman.hp -= taken;
           blockingPikeman.hitFlash = 0.16;
           if (blockingPikeman.hp <= 0) {
             blockingPikeman.alive = false;
-            blockingPikeman.respawnTimer = 14;
+            blockingPikeman.respawnTimer = Math.max(4, 8.5 - this.upgrades.barracks * 0.45);
             this.spawnSparks(blockingPikeman.x, blockingPikeman.y - 24, '#28568a', 10);
           }
         }

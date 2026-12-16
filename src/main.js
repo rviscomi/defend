@@ -153,7 +153,7 @@ function updateHighscoreBanner() {
     const mode = saved.difficulty === 'hardcore' ? 'Hardcore' : 'Standard';
     const nextW = saved.phase === 'intermission' ? saved.wave + 1 : saved.wave;
     btnResume.hidden = false;
-    btnResume.textContent = `Resume Wave ${nextW} (${mode} · ${saved.gold}g)`;
+    btnResume.textContent = `Resume Wave ${nextW} (${mode} · ${saved.gold.toLocaleString()}g)`;
     btnStart.className = 'secondary-btn';
     btnStart.textContent = 'Start New Run';
   } else {
@@ -180,7 +180,7 @@ function handleWaveClear(g, bonus) {
   btnNextWave.hidden = false;
   armoryWaveSummary.textContent =
     bonus > 0
-      ? `Wave ${g.wave} cleared (+${bonus}g bonus)! Upgrade your keep before Wave ${g.wave + 1}.`
+      ? `Wave ${g.wave} cleared (+${bonus.toLocaleString()}g bonus)! Upgrade your keep before Wave ${g.wave + 1}.`
       : `Resumed after Wave ${g.wave}! Upgrade your keep before Wave ${g.wave + 1}.`;
   clearTimeout(armoryAutoOpenTimer);
   armoryAutoOpenTimer = setTimeout(() => {
@@ -194,14 +194,14 @@ function syncHud(g) {
   // Wall HP (native <progress>)
   const pct = Math.max(0, Math.min(100, (g.castleHp / g.castleMaxHp) * 100));
   const roundedHp = Math.ceil(g.castleHp);
-  hudHpText.textContent = `${roundedHp} / ${g.castleMaxHp}`;
+  hudHpText.textContent = `${roundedHp.toLocaleString()} / ${g.castleMaxHp.toLocaleString()}`;
   hudHpBar.max = g.castleMaxHp;
   hudHpBar.value = roundedHp;
   hudHpBar.classList.toggle('warn', pct <= 55 && pct > 25);
   hudHpBar.classList.toggle('danger', pct <= 25);
 
   // Gold & Score
-  hudGold.textContent = String(g.gold);
+  hudGold.textContent = g.gold.toLocaleString();
   hudScore.textContent = g.score.toLocaleString();
 
   // Wave status

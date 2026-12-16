@@ -1480,7 +1480,7 @@ export class Game {
     this.phase = 'intermission';
     this.saveRun();
     sound.playVictory();
-    this.callbacks.onWaveBanner(`WAVE ${this.wave} CLEARED!`, `+${bonus} Gold Treasury Bonus`);
+    this.callbacks.onWaveBanner(`WAVE ${this.wave} CLEARED!`, `+${bonus.toLocaleString()} Gold Treasury Bonus`);
     this.callbacks.onWaveClear(this, bonus);
   }
 

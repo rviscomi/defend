@@ -299,8 +299,8 @@ export class Game {
 
     for (const p of this.pikemen) {
       const prevMax = p.maxHp;
-      const hpBase = p.isChampion ? 620 : 150;
-      const dmgBase = p.isChampion ? 92 : 26;
+      const hpBase = p.isChampion ? 1200 : 150;
+      const dmgBase = p.isChampion ? 115 : 26;
       p.maxHp = Math.round(hpBase * rankMult * vet);
       p.hp = p.alive ? Math.min(p.maxHp, p.hp + Math.max(0, p.maxHp - prevMax)) : 0;
       p.damage = Math.round(dmgBase * rankMult * vet);
@@ -354,11 +354,12 @@ export class Game {
     this.cooldowns = { volley: 0, tar: 0, catapult: 0, gateslam: 0 };
     this.shockwaves = [];
 
-    // Respawn / heal pikemen at start of wave
+    // Sync & respawn / heal pikemen (including Giant Royal Champions) at start of wave
+    this.syncPikemen();
     for (const p of this.pikemen) {
       p.alive = true;
       p.hp = p.maxHp;
-      p.x = CASTLE_X + 14;
+      p.x = p.isChampion ? CASTLE_X + 36 : CASTLE_X + 14;
       p.respawnTimer = 0;
     }
 
@@ -813,12 +814,18 @@ export class Game {
       if (p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - dt);
       if (p.swingAnim > 0) p.swingAnim = Math.max(0, p.swingAnim - dt * 3.5);
       if (p.attackTimer > 0) p.attackTimer -= dt;
+      // Giant Royal Champions regenerate 2% Max HP/sec
+      if (p.isChampion && p.hp < p.maxHp) {
+        p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.02 * dt);
+      }
 
-      // Find nearest ground enemy in front of castle
+      // Find nearest grounded enemy in front of castle
       let target = null;
       let bestDist = Infinity;
       for (const e of this.enemies) {
-        if (e.state === 'dead' || e.state === 'grabbed' || e.state === 'flung' || e.state === 'climb') continue;
+        if (e.state === 'dead' || e.state === 'grabbed' || e.state === 'flung' || e.state === 'climb' || e.state === 'glide') {
+          continue;
+        }
         if (e.x > CASTLE_X + 340) continue;
         const d = Math.abs(e.x - p.x);
         if (d < bestDist) {
@@ -1027,8 +1034,8 @@ export class Game {
         if (e.attackTimer <= 0) {
           e.attackTimer = e.attackRate;
           e.swingAnim = 1;
-          // Champion has 50% heavy plate mitigation; regular pikemen have 35% shield armor
-          const dmgMult = blockingPikeman.isChampion ? 0.5 : 0.65;
+          // Champion has 65% heavy plate mitigation; regular pikemen have 35% shield armor
+          const dmgMult = blockingPikeman.isChampion ? 0.35 : 0.65;
           const taken = Math.max(1, Math.round(e.damage * dmgMult));
           blockingPikeman.hp -= taken;
           blockingPikeman.hitFlash = 0.16;

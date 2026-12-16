@@ -800,13 +800,20 @@ export class Renderer {
       if (!p.alive) continue;
       ctx.save();
       ctx.translate(p.x, p.y);
-      const s = p.isChampion ? 1.5 : 1.0;
+      const s = p.isChampion ? 1.78 : 1.0;
 
-      // Ground contact shadow
-      ctx.fillStyle = 'rgba(34, 29, 24, 0.18)';
+      // Ground contact shadow + golden champion aura ring
+      ctx.fillStyle = 'rgba(34, 29, 24, 0.2)';
       ctx.beginPath();
       ctx.ellipse(0, 1, 13 * s, 3.6 * s, 0, 0, Math.PI * 2);
       ctx.fill();
+      if (p.isChampion) {
+        ctx.strokeStyle = 'rgba(233, 178, 59, 0.75)';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.ellipse(0, 1, 19 * s, 5.2 * s, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
 
       const stride = Math.sin(p.animPhase) * 7 * s;
       const swing = p.swingAnim > 0 ? Math.sin(p.swingAnim * Math.PI) : 0;

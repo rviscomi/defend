@@ -2,7 +2,8 @@
 // Rendered onto crisp 2x HiDPI <canvas> banners matching the exact Stick Bastion art style.
 
 const W = 320;
-const H = 104;
+const H = 122;
+const TOP_PAD = 18;
 const INK = '#221d18';
 const PAPER = '#f4eee1';
 const STONE = '#dfd5c0';
@@ -13,7 +14,7 @@ const AMBER = '#d96b1f';
 const GOLD = '#e9b23b';
 
 function drawBackdrop(ctx, { skyTop = '#efe5cf', skyBot = '#f7f1e2', groundY = 82, bloodMoon = false, legendary = false } = {}) {
-  const g = ctx.createLinearGradient(0, 0, 0, groundY);
+  const g = ctx.createLinearGradient(0, -TOP_PAD, 0, groundY);
   if (bloodMoon) {
     g.addColorStop(0, '#c8adaa');
     g.addColorStop(1, '#e8d7ce');
@@ -25,12 +26,12 @@ function drawBackdrop(ctx, { skyTop = '#efe5cf', skyBot = '#f7f1e2', groundY = 8
     g.addColorStop(1, skyBot);
   }
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
+  ctx.fillRect(0, -TOP_PAD, W, H + TOP_PAD);
 
   // Faint drafting horizontal lines
   ctx.strokeStyle = 'rgba(110, 95, 76, 0.08)';
   ctx.lineWidth = 1;
-  for (let y = 16; y < groundY; y += 16) {
+  for (let y = -TOP_PAD + 14; y < groundY; y += 16) {
     ctx.beginPath();
     ctx.moveTo(0, y);
     ctx.lineTo(W, y);
@@ -706,6 +707,7 @@ export function createUpgradeArt(id) {
     source.height = H * 2;
     const sctx = source.getContext('2d');
     sctx.scale(2, 2);
+    sctx.translate(0, TOP_PAD);
     const drawFn = SCENES[id] || SCENES.abilities;
     drawFn(sctx);
     artCache.set(id, source);

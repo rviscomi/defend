@@ -815,7 +815,7 @@ dialog::backdrop {
   position: relative;
   flex-shrink: 0;
   width: 100%;
-  height: 104px;
+  aspect-ratio: 320 / 122;
   border-bottom: 1px solid var(--hairline-strong);
   background: var(--paper-deep);
   overflow: hidden;
@@ -825,7 +825,6 @@ dialog::backdrop {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
 }
 
 .upgrade-lvl {

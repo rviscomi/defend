@@ -154,6 +154,10 @@ export class Game {
     return Math.round(base * fort * aegisMult) + aegisFlat;
   }
 
+  getBrazierFireMult() {
+    return Math.pow(1.2, this.upgrades.brazier || 0);
+  }
+
   getAegisDamageMult() {
     const lvl = this.upgrades.aegis || 0;
     return lvl <= 0 ? 1.0 : Math.max(0.25, 0.7 * Math.pow(0.85, lvl - 1));
@@ -502,7 +506,7 @@ export class Game {
         const vy = (dy - 0.5 * GRAVITY * flightTime * flightTime) / flightTime + (Math.random() - 0.5) * 28;
 
         const hasBrazier = this.upgrades.brazier > 0;
-        const brazierBonus = hasBrazier ? 1 + this.upgrades.brazier * 0.2 : 1.0;
+        const brazierBonus = this.getBrazierFireMult();
         const eliteMult = Math.pow(1.24, extraArcherRanks);
         const bowScale = Math.pow(1.12, this.upgrades.bowPower);
         this.projectiles.push(
@@ -1611,8 +1615,8 @@ export class Game {
 
     if (key === 'tar') {
       const cfg = ABILITY_BASE.tar;
-      const dmgScale = Math.pow(1.25, this.upgrades.abilities) * this.getVeteranMultiplier();
-      const brazierDuration = (this.upgrades.brazier || 0) * 2.5;
+      const dmgScale = Math.pow(1.25, this.upgrades.abilities) * this.getVeteranMultiplier() * this.getBrazierFireMult();
+      const brazierDuration = Math.min(12, (this.upgrades.brazier || 0) * 2.5);
       this.tarPools.push(
         new TarPool(
           CASTLE_X + 6,
@@ -1643,6 +1647,7 @@ export class Game {
     if (key === 'volley') {
       const cfg = ABILITY_BASE.volley;
       const count = cfg.arrows + this.upgrades.abilities * 2;
+      const fireScale = dmgScale * this.getBrazierFireMult();
       for (let i = 0; i < count; i++) {
         const dropX = tx + (Math.random() - 0.5) * 195;
         this.projectiles.push(
@@ -1651,7 +1656,7 @@ export class Game {
             y: -25 - Math.random() * 140,
             vx: 240 + Math.random() * 60,
             vy: 360 + Math.random() * 120,
-            damage: Math.round(cfg.damage * dmgScale),
+            damage: Math.round(cfg.damage * fireScale),
             owner: 'player',
             kind: 'fireArrow',
           })

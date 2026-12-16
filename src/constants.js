@@ -282,15 +282,18 @@ export const UPGRADE_DEFS = [
   {
     id: 'brazier',
     name: 'Flaming Braziers',
-    maxLevel: 2,
+    maxLevel: 99,
+    isRepeatable: true,
     baseCost: 145,
-    costScale: 2.0,
-    desc: (lvl) =>
-      lvl >= 2
-        ? 'MAXED: All Tower Archers fire blazing arrows & Boiling Tar lasts +5s.'
-        : lvl === 1
-          ? 'Active: Tower Archers fire flaming arrows & Tar +2.5s. Next: hotter burn & Tar +5s!'
-          : 'Mount fire braziers on the battlements — ignites all Tower Archer arrows and extends Boiling Tar.',
+    costScale: 1.65,
+    desc: (lvl) => {
+      if (lvl === 0) {
+        return 'Mount fire braziers — ignites Tower Archer arrows, boosts Tar & Fire Volley ×1.20/rank, and extends Boiling Tar.';
+      }
+      const mult = Math.pow(1.2, lvl).toFixed(2);
+      const tarSec = Math.min(12, lvl * 2.5).toFixed(1).replace('.0', '');
+      return `Active: ×${mult} fire dmg (Archers, Tar & Volley), Tar +${tarSec}s. Next: ×1.20 compounding fire dmg.`;
+    },
   },
   {
     id: 'treasury',

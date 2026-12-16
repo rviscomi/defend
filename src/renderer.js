@@ -433,9 +433,14 @@ export class Renderer {
       }
     }
 
-    // Flaming Braziers along the battlements
+    // Flaming Braziers along the battlements (up to 3 visual braziers)
     if (game.upgrades.brazier > 0) {
-      const positions = game.upgrades.brazier >= 2 ? [CASTLE_X - 48, CASTLE_X - 118] : [CASTLE_X - 48];
+      const positions =
+        game.upgrades.brazier >= 3
+          ? [CASTLE_X - 48, CASTLE_X - 84, CASTLE_X - 122]
+          : game.upgrades.brazier === 2
+            ? [CASTLE_X - 48, CASTLE_X - 118]
+            : [CASTLE_X - 48];
       for (const bx of positions) {
         const by = wallTop - 16;
         ctx.fillStyle = '#3a342e';

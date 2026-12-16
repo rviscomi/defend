@@ -383,6 +383,49 @@ const SCENES = {
     drawArrow(ctx, 246, 48, 0.24, true);
   },
 
+  belltower(ctx) {
+    drawBackdrop(ctx, { skyTop: '#d7dce3', skyBot: '#f0ece4' });
+    drawMiniCastle(ctx, 2, 46, 82, 84);
+    // Belfry frame & swinging bronze bell atop keep
+    ctx.fillStyle = '#5c3c1e';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.fillRect(28, 16, 4, 30);
+    ctx.strokeRect(28, 16, 4, 30);
+    ctx.fillRect(54, 16, 4, 30);
+    ctx.strokeRect(54, 16, 4, 30);
+    ctx.fillStyle = '#3e444c';
+    ctx.beginPath();
+    ctx.moveTo(22, 18);
+    ctx.lineTo(43, 3);
+    ctx.lineTo(64, 18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = GOLD;
+    ctx.beginPath();
+    ctx.moveTo(39, 18);
+    ctx.quadraticCurveTo(35, 30, 33, 35);
+    ctx.lineTo(53, 35);
+    ctx.quadraticCurveTo(51, 30, 47, 18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Wide cobalt sonic toll rings washing over a staggering purple War Drummer
+    for (const r of [38, 72, 110, 152]) {
+      ctx.strokeStyle = 'rgba(39, 79, 125, 0.5)';
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([7, 4]);
+      ctx.beginPath();
+      ctx.arc(44, 28, r, -0.2, 0.55);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    drawStick(ctx, 232, 82, { facing: -1, helmet: '#7a2570', lean: -6 });
+    drawSparks(ctx, 224, 52, COBALT, 8);
+  },
+
   treasury(ctx) {
     drawBackdrop(ctx, { legendary: true });
     drawMiniCastle(ctx, 20, 42, 82, 72);

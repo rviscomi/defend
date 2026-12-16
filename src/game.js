@@ -57,6 +57,7 @@ export class Game {
       moat: 0,
       gateSpikes: 0,
       brazier: 0,
+      belltower: 0,
       treasury: 0,
       towerArchers: 0,
       barracks: 0,
@@ -77,6 +78,9 @@ export class Game {
     this.ballistaTimer = 2.0;
     this.ballistaAngle = 0;
     this.mortarTimer = 2.8;
+    this.bellTimer = 3.5;
+    this.bellSwing = 0;
+    this.bellWaves = []; // expanding toll rings [{ x, y, radius, maxRadius, life, maxLife }]
     this.moatTick = 0;
     this.sunfireBeams = []; // active visual beams [{ x, y, life }]
     this.sunfireTick = 0;
@@ -86,7 +90,8 @@ export class Game {
     this.activeTool = 'bow'; // bow | grab
     this.targetingAbility = null; // null | 'volley' | 'catapult'
     this.cooldowns = { volley: 0, tar: 0, catapult: 0, gateslam: 0 };
-    this.shockwaves = []; // visual gate slam arcs [{ x, y, radius, maxRadius, life, maxLife }]
+    this.shockwaves = [];
+    this.bellWaves = []; // visual gate slam arcs [{ x, y, radius, maxRadius, life, maxLife }]
 
     // Aim & pointer state
     this.pointerWorld = { x: 640, y: 400 };
@@ -365,6 +370,7 @@ export class Game {
     this.wallDamageCooldown = 0;
     this.cooldowns = { volley: 0, tar: 0, catapult: 0, gateslam: 0 };
     this.shockwaves = [];
+    this.bellWaves = [];
 
     // Sync & respawn / heal pikemen (including Giant Royal Champions) at start of wave
     this.syncPikemen();
@@ -483,6 +489,7 @@ export class Game {
     this.updateBallista(step);
     this.updateMortar(step);
     this.updateSunfire(step);
+    this.updateBelltower(step);
     this.updateMoat(step);
     this.updateTarPools(step);
     this.updatePikemen(step);
@@ -763,6 +770,46 @@ export class Game {
           radius: isBoulder ? 12 : 6,
         })
       );
+    }
+  }
+
+  updateBelltower(dt) {
+    if (this.bellSwing > 0) this.bellSwing = Math.max(0, this.bellSwing - dt * 2.2);
+    for (let i = this.bellWaves.length - 1; i >= 0; i--) {
+      const bw = this.bellWaves[i];
+      bw.life -= dt;
+      const p = 1 - Math.max(0, bw.life / bw.maxLife);
+      bw.radius = 20 + (bw.maxRadius - 20) * (1 - Math.pow(1 - p, 2));
+      if (bw.life <= 0) this.bellWaves.splice(i, 1);
+    }
+
+    const lvl = this.upgrades.belltower;
+    if (lvl <= 0 || this.phase !== 'playing') return;
+
+    const live = this.enemies.filter((e) => e.state !== 'dead' && e.x <= WORLD_W - 10);
+    if (live.length === 0) return;
+
+    this.bellTimer -= dt * this.getDefenderHaste();
+    if (this.bellTimer <= 0) {
+      this.bellTimer = Math.max(3.6, 7.2 - lvl * 0.45);
+      this.bellSwing = 1.0;
+      const bellX = 62;
+      const bellY = this.upgrades.wallFortify >= 1 ? CASTLE_TOP_Y - 128 : CASTLE_TOP_Y - 38;
+      this.bellWaves.push({ x: bellX, y: bellY, radius: 20, maxRadius: 960, life: 0.7, maxLife: 0.7 });
+      sound.playWaveHorn();
+
+      const baseDmg = 45 * Math.pow(1.24, lvl - 1) * this.getVeteranMultiplier();
+      const slowDur = Math.min(4.0, 1.8 + lvl * 0.28);
+
+      for (const e of live) {
+        // Strips War Drum & Warlord rally buffs across the entire battlefield!
+        e.ralliedTimer = 0;
+        e.slowTimer = Math.max(e.slowTimer, slowDur);
+        const drummerBonus = e.type === 'drummer' ? 2.5 : 1.0;
+        const killed = e.takeDamage(Math.round(baseDmg * drummerBonus));
+        if (killed) this.onEnemyKilled(e, false);
+      }
+      this.floatingTexts.push(new FloatingText(bellX + 80, bellY, 'DREAD TOLL!', '#274f7d', 1.05));
     }
   }
 
@@ -1150,18 +1197,26 @@ export class Game {
 
   pulseDrummerAura(drummer) {
     const r = drummer.spec.auraRadius || 210;
-    this.spawnSparks(drummer.x, drummer.y - 34, '#7a2570', 10);
+    const bellLvl = this.upgrades.belltower || 0;
+    // Dread Belltower suppresses War Drum healing (40% at Rank 1 up to 95%) & strips haste at Rank 3+
+    const healSuppress = bellLvl > 0 ? Math.min(0.95, 0.25 + bellLvl * 0.15) : 0;
+    const healFrac = 0.12 * (1 - healSuppress);
+    this.spawnSparks(drummer.x, drummer.y - 34, bellLvl > 0 ? '#274f7d' : '#7a2570', 10);
+
     for (const ally of this.enemies) {
       if (ally === drummer || ally.state === 'dead') continue;
       if (Math.hypot(ally.x - drummer.x, ally.y - drummer.y) <= r) {
-        ally.ralliedTimer = 2.4;
-        const heal = Math.round(ally.maxHp * 0.12);
-        if (ally.hp < ally.maxHp) {
+        if (bellLvl < 3) {
+          ally.ralliedTimer = Math.max(0.5, 2.4 - bellLvl * 0.7);
+        }
+        const heal = Math.round(ally.maxHp * healFrac);
+        if (heal > 0 && ally.hp < ally.maxHp) {
           ally.hp = Math.min(ally.maxHp, ally.hp + heal);
         }
       }
     }
-    this.floatingTexts.push(new FloatingText(drummer.x, drummer.y - 64, 'WAR DRUM!', '#7a2570', 0.9));
+    const tag = bellLvl >= 3 ? 'DRUM JAMMED!' : bellLvl > 0 ? 'DRUM DAMPENED' : 'WAR DRUM!';
+    this.floatingTexts.push(new FloatingText(drummer.x, drummer.y - 64, tag, bellLvl > 0 ? '#274f7d' : '#7a2570', 0.9));
   }
 
   detonateSapper(sapper, hitWall) {

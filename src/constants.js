@@ -311,6 +311,22 @@ export const UPGRADE_DEFS = [
     },
   },
   {
+    id: 'belltower',
+    name: 'Dread Belltower',
+    maxLevel: 99,
+    isRepeatable: true,
+    baseCost: 150,
+    costScale: 1.65,
+    desc: (lvl) => {
+      const cut = (l) => Math.min(95, 25 + l * 15);
+      if (lvl === 0) {
+        return 'Counters War Drummers: cuts enemy drum healing (-40%), strips rally haste, and tolls a battlefield-wide Dread slow & sonic pulse.';
+      }
+      const dmg = Math.round(45 * Math.pow(1.24, lvl - 1));
+      return `Active: -${cut(lvl)}% drum heal, strips rally, ${dmg} base toll dmg (2.5× vs Drummers). Next: -${cut(lvl + 1)}% heal & ×1.24 toll dmg.`;
+    },
+  },
+  {
     id: 'treasury',
     name: 'Royal Treasury',
     maxLevel: 99,

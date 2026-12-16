@@ -83,6 +83,7 @@ export class Renderer {
     this.drawSkyAndTerrain(ctx, game);
     this.drawTarPools(ctx, game);
     this.drawCastle(ctx, game);
+    this.drawBelltower(ctx, game);
     this.drawSunfire(ctx, game);
     this.drawBallista(ctx, game);
     this.drawMortar(ctx, game);
@@ -499,6 +500,69 @@ export class Renderer {
     ctx.lineTo(x + dx * 0.65, y + dy * 0.75);
     ctx.lineTo(x + dx, y + dy);
     ctx.stroke();
+  }
+
+  drawBelltower(ctx, game) {
+    if (!game.upgrades.belltower) return;
+    const bx = 62;
+    const baseY = game.upgrades.wallFortify >= 1 ? CASTLE_TOP_Y - 110 : CASTLE_TOP_Y - 16;
+
+    ctx.save();
+    // Timber belfry arch frame
+    ctx.strokeStyle = '#1e1b18';
+    ctx.fillStyle = '#5c3c1e';
+    ctx.lineWidth = 2.2;
+    ctx.fillRect(bx - 16, baseY - 34, 4, 34);
+    ctx.strokeRect(bx - 16, baseY - 34, 4, 34);
+    ctx.fillRect(bx + 12, baseY - 34, 4, 34);
+    ctx.strokeRect(bx + 12, baseY - 34, 4, 34);
+    // Pointed belfry roof
+    ctx.fillStyle = '#3e444c';
+    ctx.beginPath();
+    ctx.moveTo(bx - 21, baseY - 32);
+    ctx.lineTo(bx, baseY - 48);
+    ctx.lineTo(bx + 21, baseY - 32);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Swinging bronze Great Bell
+    ctx.save();
+    ctx.translate(bx, baseY - 30);
+    const swingAngle = game.bellSwing > 0 ? Math.sin(game.bellSwing * Math.PI * 3) * 0.45 * game.bellSwing : 0;
+    ctx.rotate(swingAngle);
+    ctx.fillStyle = '#c98a1c';
+    ctx.strokeStyle = '#1e1b18';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-5, 0);
+    ctx.quadraticCurveTo(-8, 12, -10, 17);
+    ctx.lineTo(10, 17);
+    ctx.quadraticCurveTo(8, 12, 5, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Clapper
+    ctx.fillStyle = '#221d18';
+    ctx.beginPath();
+    ctx.arc(0, 19, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Expanding dark-cobalt Dread Toll sonic rings across the sky
+    for (const bw of game.bellWaves || []) {
+      const alpha = Math.max(0, bw.life / bw.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.55;
+      ctx.strokeStyle = '#274f7d';
+      ctx.lineWidth = 3.5 * alpha + 1;
+      ctx.setLineDash([12, 6]);
+      ctx.beginPath();
+      ctx.arc(bw.x, bw.y, bw.radius, -Math.PI * 0.18, Math.PI * 0.38);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
   }
 
   drawSunfire(ctx, game) {

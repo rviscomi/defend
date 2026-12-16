@@ -328,9 +328,9 @@ export const UPGRADE_DEFS = [
     baseCost: 90,
     costScale: 1.58,
     desc: (lvl) =>
-      lvl < 4
-        ? `Station an automated stick archer on your battlements (${lvl}/4 active).`
-        : `4/4 archers active (Elite ×${Math.pow(1.24, lvl - 4).toFixed(2)} dmg): next rank multiplies dmg ×1.24.`,
+      lvl < 12
+        ? `Station another stick archer on your battlements & wall gallery (${lvl}/12 active) + ×1.12 archer dmg/rank.`
+        : `12/12 archers active (Elite ×${Math.pow(1.24, lvl - 12).toFixed(2)} dmg): next rank multiplies all 12 archers' dmg ×1.24.`,
   },
   {
     id: 'barracks',

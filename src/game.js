@@ -475,31 +475,48 @@ export class Game {
 
   updateTowerArchers(dt) {
     const lvl = this.upgrades.towerArchers;
-    const count = Math.min(4, lvl);
+    const count = Math.min(12, lvl);
     if (count <= 0) return;
+
+    while (this.towerArcherTimers.length < count) {
+      this.towerArcherTimers.push(0.3 + Math.random() * 1.1);
+    }
 
     const liveEnemies = this.enemies.filter((e) => e.state !== 'dead' && e.x < WORLD_W - 20);
     if (liveEnemies.length === 0) return;
 
+    const hasTower = this.upgrades.wallFortify >= 1;
     const slots = [
-      { x: CASTLE_X - 66, y: CASTLE_TOP_Y - 28 },
-      { x: CASTLE_X - 104, y: CASTLE_TOP_Y - 28 },
-      { x: 46, y: this.upgrades.wallFortify >= 1 ? CASTLE_TOP_Y - 123 : CASTLE_TOP_Y - 28 },
-      { x: 78, y: this.upgrades.wallFortify >= 1 ? CASTLE_TOP_Y - 123 : CASTLE_TOP_Y - 28 },
+      { x: CASTLE_X - 62, y: CASTLE_TOP_Y - 28 },
+      { x: CASTLE_X - 96, y: CASTLE_TOP_Y - 28 },
+      { x: 40, y: hasTower ? CASTLE_TOP_Y - 123 : CASTLE_TOP_Y - 28 },
+      { x: 76, y: hasTower ? CASTLE_TOP_Y - 123 : CASTLE_TOP_Y - 28 },
+      { x: CASTLE_X - 128, y: CASTLE_TOP_Y - 28 },
+      { x: 58, y: hasTower ? CASTLE_TOP_Y - 123 : CASTLE_TOP_Y - 28 },
+      { x: CASTLE_X - 154, y: CASTLE_TOP_Y - 28 },
+      { x: CASTLE_X - 42, y: CASTLE_TOP_Y - 28 },
+      // Mid-wall timber hoarding gallery slots (9-12)
+      { x: CASTLE_X - 32, y: CASTLE_TOP_Y + 52 },
+      { x: CASTLE_X - 66, y: CASTLE_TOP_Y + 52 },
+      { x: CASTLE_X - 100, y: CASTLE_TOP_Y + 52 },
+      { x: CASTLE_X - 134, y: CASTLE_TOP_Y + 52 },
     ];
 
     const haste = this.getDefenderHaste();
     const vet = this.getVeteranMultiplier();
 
-    const extraArcherRanks = Math.max(0, lvl - 4);
+    const baseRanks = Math.min(12, lvl);
+    const extraArcherRanks = Math.max(0, lvl - 12);
     for (let i = 0; i < count; i++) {
       this.towerArcherTimers[i] -= dt * haste;
       if (this.towerArcherTimers[i] <= 0) {
-        this.towerArcherTimers[i] = Math.max(0.85, 1.85 - Math.min(0.85, lvl * 0.08)) + Math.random() * 0.25;
-        // Pick closest enemy (prioritize drummers, climbers & sappers)
+        this.towerArcherTimers[i] = Math.max(0.85, 1.85 - Math.min(0.85, lvl * 0.06)) + Math.random() * 0.25;
+        // Spread fire slightly across closest priority enemies (drummers, climbers, sappers, gliders)
         const target = liveEnemies.reduce((best, cur) => {
-          const bonusCur = cur.type === 'sapper' || cur.type === 'climber' || cur.type === 'drummer' ? 220 : 0;
-          const bonusBest = best.type === 'sapper' || best.type === 'climber' || best.type === 'drummer' ? 220 : 0;
+          const bonusCur =
+            cur.type === 'sapper' || cur.type === 'climber' || cur.type === 'drummer' || cur.type === 'glider' ? 220 : 0;
+          const bonusBest =
+            best.type === 'sapper' || best.type === 'climber' || best.type === 'drummer' || best.type === 'glider' ? 220 : 0;
           return cur.x - bonusCur < best.x - bonusBest ? cur : best;
         }, liveEnemies[0]);
 
@@ -508,12 +525,12 @@ export class Game {
         const dx = target.x - slot.x - target.speed * 0.32;
         const dy = aimY - slot.y;
         const flightTime = Math.max(0.32, Math.min(1.05, Math.hypot(dx, dy) / 760));
-        const vx = dx / flightTime - 0.5 * this.condition.wind * flightTime + (Math.random() - 0.5) * 38;
-        const vy = (dy - 0.5 * GRAVITY * flightTime * flightTime) / flightTime + (Math.random() - 0.5) * 28;
+        const vx = dx / flightTime - 0.5 * this.condition.wind * flightTime + (Math.random() - 0.5) * 42;
+        const vy = (dy - 0.5 * GRAVITY * flightTime * flightTime) / flightTime + (Math.random() - 0.5) * 30;
 
         const hasBrazier = this.upgrades.brazier > 0;
         const brazierBonus = this.getBrazierFireMult();
-        const eliteMult = Math.pow(1.24, extraArcherRanks);
+        const rankMult = Math.pow(1.12, Math.max(0, baseRanks - 1)) * Math.pow(1.24, extraArcherRanks);
         const bowScale = Math.pow(1.12, this.upgrades.bowPower);
         this.projectiles.push(
           new Projectile({
@@ -521,7 +538,7 @@ export class Game {
             y: slot.y,
             vx,
             vy,
-            damage: Math.round(18 * bowScale * vet * brazierBonus * eliteMult),
+            damage: Math.round(18 * bowScale * vet * brazierBonus * rankMult),
             owner: 'tower',
             kind: hasBrazier ? 'fireArrow' : 'arrow',
           })

@@ -717,22 +717,50 @@ export class Renderer {
   }
 
   drawTowerArchers(ctx, game) {
-    const count = Math.min(4, game.upgrades.towerArchers);
+    const count = Math.min(12, game.upgrades.towerArchers);
+    if (count <= 0) return;
+
+    const hasTower = game.upgrades.wallFortify >= 1;
     const slots = [
-      { x: CASTLE_X - 66, y: CASTLE_TOP_Y },
-      { x: CASTLE_X - 104, y: CASTLE_TOP_Y },
-      { x: 46, y: CASTLE_TOP_Y - 95 },
-      { x: 78, y: CASTLE_TOP_Y - 95 },
+      { x: CASTLE_X - 62, y: CASTLE_TOP_Y },
+      { x: CASTLE_X - 96, y: CASTLE_TOP_Y },
+      { x: 40, y: hasTower ? CASTLE_TOP_Y - 95 : CASTLE_TOP_Y },
+      { x: 76, y: hasTower ? CASTLE_TOP_Y - 95 : CASTLE_TOP_Y },
+      { x: CASTLE_X - 128, y: CASTLE_TOP_Y },
+      { x: 58, y: hasTower ? CASTLE_TOP_Y - 95 : CASTLE_TOP_Y },
+      { x: CASTLE_X - 154, y: CASTLE_TOP_Y },
+      { x: CASTLE_X - 42, y: CASTLE_TOP_Y },
+      // Mid-wall timber hoarding gallery slots (9-12)
+      { x: CASTLE_X - 32, y: CASTLE_TOP_Y + 80 },
+      { x: CASTLE_X - 66, y: CASTLE_TOP_Y + 80 },
+      { x: CASTLE_X - 100, y: CASTLE_TOP_Y + 80 },
+      { x: CASTLE_X - 134, y: CASTLE_TOP_Y + 80 },
     ];
+
+    // Draw medieval timber archer gallery ledge when 9+ archers are stationed
+    if (count >= 9) {
+      ctx.save();
+      ctx.fillStyle = '#8b633c';
+      ctx.strokeStyle = '#1e1b18';
+      ctx.lineWidth = 2;
+      ctx.fillRect(32, CASTLE_TOP_Y + 78, CASTLE_X - 42, 10);
+      ctx.strokeRect(32, CASTLE_TOP_Y + 78, CASTLE_X - 42, 10);
+      // Timber struts
+      for (const sx of [54, 104, 152]) {
+        ctx.beginPath();
+        ctx.moveTo(sx, CASTLE_TOP_Y + 88);
+        ctx.lineTo(sx - 8, CASTLE_TOP_Y + 100);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     for (let i = 0; i < count; i++) {
       const slot = slots[i];
       if (!slot) continue;
-      // Only draw upper watchtower archers on tower if fortLvl >= 1, else on lower battlement
-      const y = i >= 2 && game.upgrades.wallFortify < 1 ? CASTLE_TOP_Y : slot.y;
-      const x = i >= 2 && game.upgrades.wallFortify < 1 ? CASTLE_X - 134 - (i - 2) * 26 : slot.x;
 
       ctx.save();
-      ctx.translate(x, y);
+      ctx.translate(slot.x, slot.y);
       ctx.strokeStyle = '#1e1b18';
       ctx.lineWidth = 2.4;
       ctx.lineCap = 'round';

@@ -201,7 +201,7 @@ function syncHud(g) {
   hudHpBar.classList.toggle('danger', pct <= 25);
 
   // Gold & Score
-  hudGold.textContent = g.gold.toLocaleString();
+  hudGold.textContent = g.unlimitedGold ? '∞' : g.gold.toLocaleString();
   hudScore.textContent = g.score.toLocaleString();
 
   // Wave status
@@ -274,7 +274,7 @@ const ARMORY_CATEGORIES = {
 };
 
 function renderArmory() {
-  armoryGold.textContent = game.gold.toLocaleString();
+  armoryGold.textContent = game.unlimitedGold ? '∞' : game.gold.toLocaleString();
   btnArmoryNext.hidden = game.phase !== 'intermission';
 
   const visibleDefs =
@@ -287,7 +287,7 @@ function renderArmory() {
     const maxed = !def.isConsumable && !def.isRepeatable && lvl >= def.maxLevel;
     const cost = game.getUpgradeCost(def.id);
     const fullHp = def.id === 'repair' && game.castleHp >= game.castleMaxHp;
-    const canBuy = !maxed && !fullHp && game.gold >= cost;
+    const canBuy = !maxed && !fullHp && (game.unlimitedGold || game.gold >= cost);
 
     const card = document.createElement('div');
     card.className = def.isLegendary ? 'upgrade-card legendary' : 'upgrade-card';
@@ -604,10 +604,28 @@ canvas.addEventListener('pointercancel', () => {
   syncHud(game);
 });
 
-// Keyboard shortcuts (including Spacebar hold-to-draw & release-to-fire Longbow)
+// Keyboard shortcuts (including Spacebar Longbow + Konami Code unlimited gold cheat)
 let spaceDrawing = false;
+const KONAMI_SEQ = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a'];
+let konamiIdx = 0;
 
 window.addEventListener('keydown', (e) => {
+  // Track Konami Code sequence (works during gameplay and inside Armory!)
+  const expected = KONAMI_SEQ[konamiIdx];
+  const pressed = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (pressed === expected) {
+    konamiIdx++;
+    if (konamiIdx === KONAMI_SEQ.length) {
+      konamiIdx = 0;
+      if (game.phase !== 'title') {
+        game.enableUnlimitedGold();
+        if (armoryDialog.open) renderArmory();
+      }
+    }
+  } else {
+    konamiIdx = pressed === KONAMI_SEQ[0] ? 1 : 0;
+  }
+
   if (armoryDialog.open || helpDialog.open || endDialog.open) {
     if (e.key.toLowerCase() === 'u' && armoryDialog.open) {
       armoryDialog.close();

@@ -38,6 +38,7 @@ export class Game {
     this.castleMaxHp = this.isHardcore ? 440 : 500;
     this.castleHp = this.castleMaxHp;
     this.gold = this.isHardcore ? 50 : 65;
+    this.unlimitedGold = false;
     this.score = 0;
 
     this.kills = 0;
@@ -218,12 +219,21 @@ export class Game {
     return true;
   }
 
+  enableUnlimitedGold() {
+    this.unlimitedGold = true;
+    this.gold = Math.max(this.gold, 999999999);
+    sound.playVictory();
+    this.saveRun();
+    this.callbacks.onWaveBanner('KONAMI CODE!', 'Unlimited Gold Unlocked');
+    this.callbacks.onHudUpdate(this);
+  }
+
   canAffordAnyUpgrade() {
     for (const def of UPGRADE_DEFS) {
       if (def.id === 'repair' && this.castleHp >= this.castleMaxHp) continue;
       const lvl = this.upgrades[def.id] || 0;
       if (!def.isConsumable && !def.isRepeatable && lvl >= def.maxLevel) continue;
-      if (this.gold >= this.getUpgradeCost(def.id)) return true;
+      if (this.unlimitedGold || this.gold >= this.getUpgradeCost(def.id)) return true;
     }
     return false;
   }
@@ -236,9 +246,11 @@ export class Game {
     if (id === 'repair' && this.castleHp >= this.castleMaxHp) return false;
 
     const cost = this.getUpgradeCost(id);
-    if (this.gold < cost) return false;
+    if (!this.unlimitedGold && this.gold < cost) return false;
 
-    this.gold -= cost;
+    if (!this.unlimitedGold) {
+      this.gold -= cost;
+    }
     if (!def.isConsumable) {
       this.upgrades[id] = lvl + 1;
     }
@@ -1841,6 +1853,7 @@ export class Game {
         castleMaxHp: this.castleMaxHp,
         castleHp: Math.max(Math.round(this.castleMaxHp * 0.5), Math.ceil(this.castleHp)),
         gold: this.gold,
+        unlimitedGold: this.unlimitedGold,
         score: this.score,
         kills: this.kills,
         headshots: this.headshots,
@@ -1901,6 +1914,7 @@ export class Game {
     this.castleMaxHp = data.castleMaxHp || this.castleMaxHp;
     this.castleHp = Math.min(this.castleMaxHp, data.castleHp || this.castleMaxHp);
     this.gold = data.gold ?? this.gold;
+    this.unlimitedGold = Boolean(data.unlimitedGold);
     this.score = data.score ?? 0;
     this.kills = data.kills ?? 0;
     this.headshots = data.headshots ?? 0;

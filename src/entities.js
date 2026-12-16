@@ -35,7 +35,7 @@ export class Enemy {
     } else {
       this.range = spec.range + (Math.random() - 0.5) * 10;
     }
-    this.gold = isHardcore ? Math.max(6, Math.round(spec.gold * 0.9)) : spec.gold;
+    this.gold = isHardcore ? Math.max(5, Math.round(spec.gold * 0.8)) : spec.gold;
     this.score = isHardcore ? Math.round(spec.score * 1.5) : spec.score;
 
     this.x = WORLD_W + 30 + Math.random() * 35;

@@ -182,14 +182,18 @@ export class Game {
   }
 
   getHeadshotMultiplier() {
-    return 2.2 + (this.upgrades.sharpshooter || 0) * 0.35;
+    return 2.2 * Math.pow(1.15, this.upgrades.sharpshooter || 0);
   }
 
   getUpgradeCost(id) {
     const def = UPGRADE_DEFS.find((u) => u.id === id);
     if (!def) return 9999;
     const lvl = this.upgrades[id] || 0;
-    if (def.isConsumable) return def.baseCost;
+    if (def.isConsumable) {
+      const effectiveWave = this.phase === 'intermission' ? this.wave + 1 : this.wave;
+      const wavesSinceUnlock = Math.max(0, effectiveWave - (def.unlockWave || 1));
+      return Math.round(def.baseCost * Math.pow(1.07, wavesSinceUnlock));
+    }
     return Math.round(def.baseCost * Math.pow(def.costScale, lvl));
   }
 

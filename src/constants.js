@@ -280,11 +280,11 @@ export const UPGRADE_DEFS = [
     baseCost: 115,
     costScale: 1.65,
     desc: (lvl) => {
-      const curHs = (2.2 + lvl * 0.35).toFixed(2);
-      const nextHs = (2.2 + (lvl + 1) * 0.35).toFixed(2);
+      const curHs = formatMult(2.2 * Math.pow(1.15, lvl));
+      const nextHs = formatMult(2.2 * Math.pow(1.15, lvl + 1));
       return lvl === 0
-        ? `Rewards manual aim: Headshots ${curHs}× → ${nextHs}×, wider Overdraw sweet spot, and +8% Combo bounty per rank.`
-        : `Active: ${curHs}× Headshots, +${lvl * 8}% Combo bounty. Next: ${nextHs}× Headshots & wider Overdraw window.`;
+        ? `Rewards manual aim: ×1.15 compounding Headshots (${curHs}× → ${nextHs}×), wider Overdraw sweet spot, and +8% Combo bounty per rank.`
+        : `Active: ${curHs}× Headshots, +${lvl * 8}% Combo bounty. Next: ×1.15 compounding Headshots (${nextHs}×) & wider Overdraw window.`;
     },
   },
   {
@@ -351,7 +351,7 @@ export const UPGRADE_DEFS = [
     unlockWave: 12,
     maxLevel: 99,
     isRepeatable: true,
-    baseCost: 150,
+    baseCost: 450,
     costScale: 1.65,
     desc: (lvl) => {
       const cut = (l) => Math.min(95, 25 + l * 15);
@@ -443,7 +443,7 @@ export const UPGRADE_DEFS = [
     unlockWave: 15,
     maxLevel: 99,
     isRepeatable: true,
-    baseCost: 155,
+    baseCost: 650,
     costScale: 1.6,
     desc: (lvl) =>
       lvl === 0
@@ -471,7 +471,7 @@ export const UPGRADE_DEFS = [
     name: 'Veteran Mastery',
     unlockWave: 18,
     maxLevel: 99,
-    baseCost: 180,
+    baseCost: 900,
     costScale: 1.65,
     isRepeatable: true,
     desc: (lvl) =>
@@ -482,7 +482,7 @@ export const UPGRADE_DEFS = [
     name: 'Warhorn Surge',
     unlockWave: 10,
     maxLevel: 99,
-    baseCost: 90,
+    baseCost: 300,
     costScale: 1.0,
     isConsumable: true,
     desc: () => 'Instantly resets all Siege Power cooldowns and boosts defender fire rate +40% for 15s.',

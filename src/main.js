@@ -1,0 +1,682 @@
+import { CAMPAIGN_WAVES, UPGRADE_DEFS } from './constants.js';
+import { sound } from './audio.js';
+import { Game } from './game.js';
+import { Renderer } from './renderer.js';
+
+// DOM Elements
+const stageWrap = document.querySelector('.stage-wrap');
+const canvas = document.getElementById('game-canvas');
+const hudHpText = document.getElementById('hud-hp-text');
+const hudHpBar = document.getElementById('hud-hp-bar');
+const hudGold = document.getElementById('hud-gold');
+const hudScore = document.getElementById('hud-score');
+const hudWaveLabel = document.getElementById('hud-wave-label');
+const hudEnemiesLeft = document.getElementById('hud-enemies-left');
+const hudCondition = document.getElementById('hud-condition');
+const hudConditionText = document.getElementById('hud-condition-text');
+const hudCombo = document.getElementById('hud-combo');
+const hudComboText = document.getElementById('hud-combo-text');
+
+const btnSound = document.getElementById('btn-sound');
+const iconSoundOn = document.getElementById('icon-sound-on');
+const iconSoundOff = document.getElementById('icon-sound-off');
+const btnPause = document.getElementById('btn-pause');
+const labelPause = document.getElementById('label-pause');
+const armoryTabBtns = Array.from(document.querySelectorAll('.armory-tab'));
+let activeArmoryTab = 'all';
+
+const titleOverlay = document.getElementById('title-overlay');
+const titleHighscore = document.getElementById('title-highscore');
+const btnResume = document.getElementById('btn-resume');
+const btnStart = document.getElementById('btn-start');
+
+const waveBanner = document.getElementById('wave-banner');
+const waveBannerTitle = document.getElementById('wave-banner-title');
+const waveBannerSub = document.getElementById('wave-banner-sub');
+
+const toolBowBtn = document.getElementById('tool-bow');
+const toolGrabBtn = document.getElementById('tool-grab');
+const abilityBtns = {
+  volley: document.getElementById('ability-volley'),
+  tar: document.getElementById('ability-tar'),
+  catapult: document.getElementById('ability-catapult'),
+  gateslam: document.getElementById('ability-gateslam'),
+};
+const cdOverlays = {
+  volley: document.getElementById('cd-volley'),
+  tar: document.getElementById('cd-tar'),
+  catapult: document.getElementById('cd-catapult'),
+  gateslam: document.getElementById('cd-gateslam'),
+};
+const cdTexts = {
+  volley: document.getElementById('cd-text-volley'),
+  tar: document.getElementById('cd-text-tar'),
+  catapult: document.getElementById('cd-text-catapult'),
+  gateslam: document.getElementById('cd-text-gateslam'),
+};
+
+const btnArmory = document.getElementById('btn-armory');
+const armoryDot = document.getElementById('armory-dot');
+const btnNextWave = document.getElementById('btn-next-wave');
+
+const armoryDialog = document.getElementById('armory-dialog');
+const armoryGold = document.getElementById('armory-gold');
+const armoryWaveSummary = document.getElementById('armory-wave-summary');
+const upgradeGrid = document.getElementById('upgrade-grid');
+const btnArmoryNext = document.getElementById('btn-armory-next');
+
+const helpDialog = document.getElementById('help-dialog');
+const endDialog = document.getElementById('end-dialog');
+const endBadge = document.getElementById('end-badge');
+const endTitle = document.getElementById('end-title');
+const endMessage = document.getElementById('end-message');
+const endStats = document.getElementById('end-stats');
+const btnRetryWave = document.getElementById('btn-retry-wave');
+const btnEndless = document.getElementById('btn-endless');
+const btnRestart = document.getElementById('btn-restart');
+
+const renderer = new Renderer(canvas);
+let bannerTimeout = null;
+let pausedByModal = false;
+
+const game = new Game({
+  onHudUpdate: syncHud,
+  onWaveBanner: showWaveBanner,
+  onWaveClear: handleWaveClear,
+  onGameEnd: showEndDialog,
+});
+
+// Feature-detected polyfill for Invoker Commands (`command` / `commandfor`)
+if (!('commandForElement' in HTMLButtonElement.prototype)) {
+  import('https://esm.run/invokers-polyfill');
+}
+
+// Light-dismiss fallback for browsers lacking <dialog closedby="any">
+if (!('closedBy' in HTMLDialogElement.prototype)) {
+  const outside = (e, dialog) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+    let pressedOutside = false;
+    dialog.addEventListener('pointerdown', (e) => {
+      pressedOutside = outside(e, dialog);
+    });
+    dialog.addEventListener('pointerup', (e) => {
+      if (pressedOutside && outside(e, dialog)) dialog.close();
+    });
+  }
+}
+
+function updateHighscoreBanner() {
+  const rec = game.loadRecord();
+  if (rec.bestScore > 0) {
+    titleHighscore.textContent = `Best Record: Wave ${rec.bestWave} · ${rec.bestScore.toLocaleString()} pts`;
+  } else {
+    titleHighscore.textContent = '';
+  }
+
+  const saved = game.loadSavedRun();
+  if (saved) {
+    const mode = saved.difficulty === 'hardcore' ? 'Hardcore' : 'Standard';
+    const nextW = saved.phase === 'intermission' ? saved.wave + 1 : saved.wave;
+    btnResume.hidden = false;
+    btnResume.textContent = `Resume Wave ${nextW} (${mode} · ${saved.gold}g)`;
+    btnStart.className = 'secondary-btn';
+    btnStart.textContent = 'Start New Run';
+  } else {
+    btnResume.hidden = true;
+    btnStart.className = 'primary-btn';
+    btnStart.textContent = 'Defend the Keep';
+  }
+}
+updateHighscoreBanner();
+
+function showWaveBanner(title, sub) {
+  waveBannerTitle.textContent = title;
+  waveBannerSub.textContent = sub;
+  waveBanner.hidden = false;
+  clearTimeout(bannerTimeout);
+  bannerTimeout = setTimeout(() => {
+    waveBanner.hidden = true;
+  }, 2400);
+}
+
+let armoryAutoOpenTimer = null;
+
+function handleWaveClear(g, bonus) {
+  btnNextWave.hidden = false;
+  armoryWaveSummary.textContent =
+    bonus > 0
+      ? `Wave ${g.wave} cleared (+${bonus}g bonus)! Upgrade your keep before Wave ${g.wave + 1}.`
+      : `Resumed after Wave ${g.wave}! Upgrade your keep before Wave ${g.wave + 1}.`;
+  clearTimeout(armoryAutoOpenTimer);
+  armoryAutoOpenTimer = setTimeout(() => {
+    if (game.phase === 'intermission' && !armoryDialog.open && !helpDialog.open && !endDialog.open) {
+      openArmory();
+    }
+  }, bonus > 0 ? 900 : 120);
+}
+
+function syncHud(g) {
+  // Wall HP (native <progress>)
+  const pct = Math.max(0, Math.min(100, (g.castleHp / g.castleMaxHp) * 100));
+  const roundedHp = Math.ceil(g.castleHp);
+  hudHpText.textContent = `${roundedHp} / ${g.castleMaxHp}`;
+  hudHpBar.max = g.castleMaxHp;
+  hudHpBar.value = roundedHp;
+  hudHpBar.classList.toggle('warn', pct <= 55 && pct > 25);
+  hudHpBar.classList.toggle('danger', pct <= 25);
+
+  // Gold & Score
+  hudGold.textContent = String(g.gold);
+  hudScore.textContent = g.score.toLocaleString();
+
+  // Wave status
+  hudWaveLabel.textContent = g.endlessMode ? `Endless Wave ${g.wave}` : `Wave ${g.wave} / ${CAMPAIGN_WAVES}`;
+  if (g.phase === 'playing' && g.waveSchedule) {
+    const remaining =
+      g.waveSchedule.totalCount - g.spawnIndex + g.enemies.filter((e) => e.state !== 'dead').length;
+    hudEnemiesLeft.textContent = `${remaining} invader${remaining === 1 ? '' : 's'} remaining`;
+  } else if (g.phase === 'intermission') {
+    hudEnemiesLeft.textContent = 'Wave cleared — Armory open';
+  } else {
+    hudEnemiesLeft.textContent = 'Prepare your bow';
+  }
+
+  // Siege condition badge (Wind / Blood Moon / Iron Rain / Warhorn)
+  if (g.warhornTimer > 0) {
+    hudCondition.hidden = false;
+    hudCondition.classList.remove('blood-moon');
+    hudConditionText.textContent = `Warhorn ${Math.ceil(g.warhornTimer)}s`;
+    hudCondition.title = '+40% defender fire rate active';
+  } else if (g.phase === 'playing' && g.condition && g.condition.label) {
+    hudCondition.hidden = false;
+    hudCondition.classList.toggle('blood-moon', g.condition.id === 'bloodMoon');
+    const dir = g.condition.wind < 0 ? '← ' : g.condition.wind > 0 ? '→ ' : '';
+    hudConditionText.textContent = `${dir}${g.condition.label}`;
+    hudCondition.title = g.condition.desc;
+  } else {
+    hudCondition.hidden = true;
+  }
+
+  // Combo
+  const mult = g.getComboMultiplier();
+  if (mult > 1) {
+    hudCombo.hidden = false;
+    hudComboText.textContent = `${mult.toFixed(1).replace('.0', '')}× Combo (${g.combo})`;
+  } else {
+    hudCombo.hidden = true;
+  }
+
+  // Tools & canvas cursor class
+  const showReticle = g.phase === 'playing' && !g.paused && g.activeTool !== 'grab';
+  toolBowBtn.classList.toggle('active', g.activeTool === 'bow' && !g.targetingAbility);
+  toolGrabBtn.classList.toggle('active', g.activeTool === 'grab' && !g.targetingAbility);
+  canvas.classList.toggle('reticle-active', showReticle);
+  canvas.classList.toggle('tool-grab', g.activeTool === 'grab' && !g.targetingAbility);
+  canvas.classList.toggle('grabbing', Boolean(g.grabbedEnemy));
+  canvas.classList.toggle('tool-target', Boolean(g.targetingAbility));
+
+  // Abilities cooldowns
+  for (const key of ['volley', 'tar', 'catapult', 'gateslam']) {
+    const cd = g.cooldowns[key];
+    const maxCd = g.getAbilityCooldownMax(key);
+    const ratio = maxCd > 0 ? Math.min(1, cd / maxCd) : 0;
+    abilityBtns[key].disabled = cd > 0 || g.phase !== 'playing';
+    abilityBtns[key].classList.toggle('targeting', g.targetingAbility === key);
+    cdOverlays[key].style.transform = `scaleY(${ratio})`;
+    cdTexts[key].textContent = cd > 0 ? `${Math.ceil(cd)}s` : '';
+  }
+
+  armoryDot.hidden = !g.canAffordAnyUpgrade();
+  btnNextWave.hidden = g.phase !== 'intermission';
+  labelPause.textContent = g.paused ? 'Resume' : 'Pause';
+  btnPause.setAttribute('aria-label', g.paused ? 'Resume game' : 'Pause game');
+}
+
+const ARMORY_CATEGORIES = {
+  offense: new Set(['bowPower', 'ballista', 'mortar', 'abilities', 'veteran']),
+  castle: new Set(['wallFortify', 'moat', 'gateSpikes', 'brazier', 'treasury', 'towerArchers', 'barracks', 'masons']),
+  relics: new Set(['sunfire', 'aegis', 'cataclysm', 'warhorn', 'repair']),
+};
+
+function renderArmory() {
+  armoryGold.textContent = game.gold.toLocaleString();
+  btnArmoryNext.hidden = game.phase !== 'intermission';
+
+  const visibleDefs =
+    activeArmoryTab === 'all'
+      ? UPGRADE_DEFS
+      : UPGRADE_DEFS.filter((def) => ARMORY_CATEGORIES[activeArmoryTab]?.has(def.id));
+
+  const rows = visibleDefs.map((def) => {
+    const lvl = game.upgrades[def.id] || 0;
+    const maxed = !def.isConsumable && !def.isRepeatable && lvl >= def.maxLevel;
+    const cost = game.getUpgradeCost(def.id);
+    const fullHp = def.id === 'repair' && game.castleHp >= game.castleMaxHp;
+    const canBuy = !maxed && !fullHp && game.gold >= cost;
+
+    const row = document.createElement('div');
+    row.className = def.isLegendary ? 'upgrade-row legendary' : 'upgrade-row';
+
+    const info = document.createElement('div');
+    info.className = 'upgrade-meta';
+    const top = document.createElement('div');
+    top.className = 'upgrade-top';
+
+    const nameEl = document.createElement('span');
+    nameEl.className = 'upgrade-name';
+    nameEl.textContent = def.name;
+
+    const lvlEl = document.createElement('span');
+    lvlEl.className = 'upgrade-lvl';
+    lvlEl.textContent = def.isConsumable
+      ? 'Instant'
+      : def.isRepeatable
+        ? `Rank ${lvl}`
+        : `Lvl ${lvl}/${def.maxLevel}`;
+
+    top.append(nameEl, lvlEl);
+
+    const descEl = document.createElement('p');
+    descEl.className = 'upgrade-desc';
+    descEl.textContent = def.desc(lvl);
+
+    info.append(top, descEl);
+
+    const actions = document.createElement('div');
+    actions.className = 'upgrade-actions';
+
+    const sellValue = game.getUpgradeSellValue(def.id);
+    if (sellValue > 0) {
+      const sellBtn = document.createElement('button');
+      sellBtn.type = 'button';
+      sellBtn.className = 'upgrade-sell-btn';
+      sellBtn.title = `Sell 1 rank for ${sellValue} gold (75% refund)`;
+      sellBtn.textContent = `Sell +${sellValue.toLocaleString()}g`;
+      sellBtn.addEventListener('click', () => {
+        if (game.sellUpgrade(def.id)) {
+          renderArmory();
+        }
+      });
+      actions.append(sellBtn);
+    }
+
+    const buyBtn = document.createElement('button');
+    buyBtn.type = 'button';
+    buyBtn.className = 'upgrade-buy-btn';
+    buyBtn.disabled = !canBuy;
+
+    const actionSpan = document.createElement('span');
+    actionSpan.textContent = maxed ? 'Maxed' : fullHp ? 'Wall Full' : def.isConsumable ? 'Use' : 'Upgrade';
+    buyBtn.append(actionSpan);
+
+    if (!maxed && !fullHp) {
+      const priceSpan = document.createElement('span');
+      priceSpan.className = 'price';
+      priceSpan.textContent = `${cost.toLocaleString()}g`;
+      buyBtn.append(priceSpan);
+    }
+
+    buyBtn.addEventListener('click', () => {
+      if (game.buyUpgrade(def.id)) {
+        renderArmory();
+      }
+    });
+
+    actions.append(buyBtn);
+    row.append(info, actions);
+    return row;
+  });
+
+  upgradeGrid.replaceChildren(...rows);
+}
+
+function selectArmoryTab(tabBtn, moveFocus = false) {
+  activeArmoryTab = tabBtn.dataset.tab || 'all';
+  for (const b of armoryTabBtns) {
+    const isSelected = b === tabBtn;
+    b.setAttribute('aria-selected', String(isSelected));
+    b.tabIndex = isSelected ? 0 : -1;
+    b.toggleAttribute('focusgroupstart', isSelected);
+  }
+  upgradeGrid.setAttribute('aria-labelledby', tabBtn.id);
+  tabBtn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (moveFocus) tabBtn.focus();
+  renderArmory();
+}
+
+for (let i = 0; i < armoryTabBtns.length; i++) {
+  const tabBtn = armoryTabBtns[i];
+  tabBtn.addEventListener('click', () => selectArmoryTab(tabBtn, false));
+  tabBtn.addEventListener('keydown', (e) => {
+    let nextIdx = -1;
+    if (e.key === 'ArrowRight') nextIdx = (i + 1) % armoryTabBtns.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (i - 1 + armoryTabBtns.length) % armoryTabBtns.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = armoryTabBtns.length - 1;
+    if (nextIdx !== -1) {
+      e.preventDefault();
+      selectArmoryTab(armoryTabBtns[nextIdx], true);
+    }
+  });
+}
+
+function openArmory() {
+  if (game.phase === 'title' || game.phase === 'victory' || game.phase === 'defeat') return;
+  if (game.phase === 'playing' && !game.paused) {
+    game.paused = true;
+    pausedByModal = true;
+  }
+  renderArmory();
+  if (!armoryDialog.open) armoryDialog.showModal();
+  syncHud(game);
+}
+
+function openHelp() {
+  if (game.phase === 'playing' && !game.paused) {
+    game.paused = true;
+    pausedByModal = true;
+  }
+  if (!helpDialog.open) helpDialog.showModal();
+  syncHud(game);
+}
+
+function handleModalClose(dialog) {
+  dialog.returnValue = '';
+  if (pausedByModal) {
+    pausedByModal = false;
+    game.paused = false;
+  }
+  syncHud(game);
+}
+
+armoryDialog.addEventListener('close', () => handleModalClose(armoryDialog));
+helpDialog.addEventListener('close', () => handleModalClose(helpDialog));
+endDialog.addEventListener('close', () => {
+  endDialog.returnValue = '';
+});
+
+function showEndDialog(victory, g) {
+  const accuracy = g.arrowsFired > 0 ? Math.round((g.arrowsHit / g.arrowsFired) * 100) : 0;
+  endBadge.textContent = victory ? 'VICTORY' : 'KEEP FALLEN';
+  endBadge.classList.toggle('victory', victory);
+  endTitle.textContent = victory ? 'The Bastion Stands!' : `Defeat at Wave ${g.wave}`;
+  endMessage.textContent = victory
+    ? 'You shattered the Ink Legion across all 10 waves. Ready to test your keep in Endless Siege?'
+    : 'Your battlements crumbled under the siege. Refine your upgrades and hold the line!';
+
+  const statItems = [
+    ['FINAL SCORE', g.score.toLocaleString()],
+    ['WAVE REACHED', String(g.wave)],
+    ['INVADERS SLAIN', String(g.kills)],
+    ['HEADSHOTS / ACCURACY', `${g.headshots} (${accuracy}%)`],
+  ];
+  const statBoxes = statItems.map(([label, val]) => {
+    const box = document.createElement('div');
+    box.className = 'end-stat-box';
+    const labelEl = document.createElement('span');
+    labelEl.className = 'label';
+    labelEl.textContent = label;
+    const valEl = document.createElement('span');
+    valEl.className = 'val';
+    valEl.textContent = val;
+    box.append(labelEl, valEl);
+    return box;
+  });
+  endStats.replaceChildren(...statBoxes);
+
+  btnRetryWave.hidden = victory;
+  btnRetryWave.textContent = `Retry Wave ${g.wave}`;
+  btnEndless.hidden = !victory;
+  btnRestart.className = victory ? 'primary-btn' : 'secondary-btn';
+  btnRestart.textContent = victory ? 'Play Again' : 'New Run';
+  if (!endDialog.open) endDialog.showModal();
+  if (!victory) btnRetryWave.focus();
+  else btnEndless.focus();
+  updateHighscoreBanner();
+}
+
+// Button listeners
+btnResume.addEventListener('click', () => {
+  titleOverlay.hidden = true;
+  if (!game.resumeSavedRun()) {
+    titleOverlay.hidden = false;
+    updateHighscoreBanner();
+  }
+});
+
+btnStart.addEventListener('click', () => {
+  const diff = document.querySelector('input[name="difficulty"]:checked')?.value || 'standard';
+  game.clearSavedRun();
+  titleOverlay.hidden = true;
+  game.reset(diff, false);
+});
+
+function syncSoundIcons(muted) {
+  iconSoundOn.hidden = muted;
+  iconSoundOff.hidden = !muted;
+  btnSound.setAttribute('aria-label', muted ? 'Unmute sound' : 'Mute sound');
+}
+
+btnSound.addEventListener('click', () => {
+  syncSoundIcons(sound.toggleMute());
+});
+
+btnPause.addEventListener('click', () => {
+  if (game.phase !== 'playing') return;
+  game.paused = !game.paused;
+  syncHud(game);
+});
+
+// Pause gameplay automatically when Help dialog opens via declarative Invoker Command
+helpDialog.addEventListener('command', (e) => {
+  if (e.command === 'show-modal' && game.phase === 'playing' && !game.paused) {
+    game.paused = true;
+    pausedByModal = true;
+    syncHud(game);
+  }
+});
+
+btnArmory.addEventListener('click', openArmory);
+
+btnArmoryNext.addEventListener('click', () => {
+  pausedByModal = false;
+  armoryDialog.close();
+  if (game.phase === 'intermission') {
+    game.startWave(game.wave + 1);
+  }
+});
+
+btnNextWave.addEventListener('click', () => {
+  if (game.phase === 'intermission') {
+    game.startWave(game.wave + 1);
+  }
+});
+
+btnRetryWave.addEventListener('click', () => {
+  endDialog.close();
+  game.retryCurrentWave();
+});
+
+btnEndless.addEventListener('click', () => {
+  endDialog.close();
+  game.continueEndless();
+});
+
+btnRestart.addEventListener('click', () => {
+  endDialog.close();
+  titleOverlay.hidden = false;
+  game.reset(game.difficulty, true);
+  updateHighscoreBanner();
+});
+
+toolBowBtn.addEventListener('click', () => {
+  game.activeTool = 'bow';
+  game.targetingAbility = null;
+  syncHud(game);
+});
+
+toolGrabBtn.addEventListener('click', () => {
+  game.activeTool = 'grab';
+  game.targetingAbility = null;
+  syncHud(game);
+});
+
+for (const key of ['volley', 'tar', 'catapult', 'gateslam']) {
+  abilityBtns[key].addEventListener('click', () => {
+    game.activateAbility(key, false);
+    syncHud(game);
+  });
+}
+
+// Canvas Pointer Events
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  const pos = renderer.screenToWorld(e.clientX, e.clientY);
+  game.onPointerDown(pos, e.button);
+  syncHud(game);
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  const pos = renderer.screenToWorld(e.clientX, e.clientY);
+  game.onPointerMove(pos);
+});
+
+canvas.addEventListener('pointerup', () => {
+  game.onPointerUp();
+  syncHud(game);
+});
+
+canvas.addEventListener('pointercancel', () => {
+  game.onPointerUp();
+  syncHud(game);
+});
+
+// Keyboard shortcuts (including Spacebar hold-to-draw & release-to-fire Longbow)
+let spaceDrawing = false;
+
+window.addEventListener('keydown', (e) => {
+  if (armoryDialog.open || helpDialog.open || endDialog.open) {
+    if (e.key.toLowerCase() === 'u' && armoryDialog.open) {
+      armoryDialog.close();
+    }
+    return;
+  }
+
+  if (game.phase === 'title') return;
+
+  if (e.code === 'Space' || e.key === ' ') {
+    e.preventDefault();
+    if (game.phase === 'intermission') {
+      if (!e.repeat) game.startWave(game.wave + 1);
+      syncHud(game);
+      return;
+    }
+    if (game.phase === 'playing' && !game.paused && !e.repeat && !game.grabbedEnemy) {
+      game.targetingAbility = null;
+      game.isDrawingBow = true;
+      game.bowPower = 0.36;
+      game.updateBowAim(game.pointerWorld);
+      spaceDrawing = true;
+      syncHud(game);
+    }
+    return;
+  }
+
+  const k = e.key.toLowerCase();
+  if (k === '1') {
+    game.activeTool = 'bow';
+    game.targetingAbility = null;
+  } else if (k === '2') {
+    game.activeTool = 'grab';
+    game.targetingAbility = null;
+  } else if (k === 'q') {
+    game.activateAbility('volley', true);
+  } else if (k === 'w') {
+    game.activateAbility('tar', true);
+  } else if (k === 'e') {
+    game.activateAbility('catapult', true);
+  } else if (k === 'r') {
+    game.activateAbility('gateslam', true);
+  } else if (k === 'u') {
+    openArmory();
+  } else if (k === 'p') {
+    if (game.phase === 'playing') game.paused = !game.paused;
+  } else if (k === 'm') {
+    syncSoundIcons(sound.toggleMute());
+  } else if (k === '?' || k === '/') {
+    openHelp();
+  } else if (k === 'escape') {
+    game.targetingAbility = null;
+  }
+  syncHud(game);
+});
+
+window.addEventListener('keyup', (e) => {
+  if ((e.code === 'Space' || e.key === ' ') && spaceDrawing) {
+    spaceDrawing = false;
+    if (game.phase === 'playing' && !game.paused && game.isDrawingBow) {
+      game.firePlayerBow();
+      game.isDrawingBow = false;
+      game.bowPower = 0.35;
+      syncHud(game);
+    }
+  }
+});
+
+window.addEventListener('blur', () => {
+  if (spaceDrawing) {
+    spaceDrawing = false;
+    game.isDrawingBow = false;
+    game.bowPower = 0.35;
+  }
+});
+
+// Responsive resize + efficient background-aware RAF loop
+window.addEventListener('resize', () => renderer.resize());
+renderer.resize();
+
+let rafId = null;
+let lastTime = performance.now();
+let stageSkipped = false;
+
+function loop(now) {
+  rafId = null;
+  const dt = (now - lastTime) / 1000;
+  lastTime = now;
+  game.update(dt);
+  renderer.render(game);
+  if (!stageSkipped && !document.hidden) {
+    rafId = requestAnimationFrame(loop);
+  }
+}
+
+function startLoop() {
+  if (rafId !== null || stageSkipped || document.hidden) return;
+  lastTime = performance.now();
+  rafId = requestAnimationFrame(loop);
+}
+
+function stopLoop() {
+  if (rafId !== null) {
+    cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+}
+
+stageWrap.addEventListener('contentvisibilityautostatechange', (e) => {
+  stageSkipped = e.skipped;
+  if (stageSkipped) stopLoop();
+  else startLoop();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopLoop();
+  else startLoop();
+});
+
+startLoop();

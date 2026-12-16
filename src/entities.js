@@ -1,0 +1,267 @@
+import { CASTLE_X, CASTLE_TOP_Y, ENEMY_TYPES, GRAVITY, GROUND_Y, WORLD_H, WORLD_W } from './constants.js';
+
+let nextId = 1;
+
+export class Enemy {
+  constructor(type, waveNum, isHardcore) {
+    const spec = ENEMY_TYPES[type];
+    this.id = nextId++;
+    this.type = type;
+    this.spec = spec;
+
+    // Scale HP & damage steeply across waves, with aggressive exponential scaling in Endless (Wave 11+)
+    const campaignScale = 1 + Math.max(0, Math.min(waveNum, 10) - 1) * 0.17;
+    const endlessExtra = Math.max(0, waveNum - 10);
+    const endlessHpMult = endlessExtra > 0 ? Math.pow(1.24, endlessExtra) : 1.0;
+    const endlessDmgMult = endlessExtra > 0 ? Math.pow(1.1, endlessExtra) : 1.0;
+    const endlessSpdMult = Math.min(1.45, 1 + endlessExtra * 0.03);
+    const waveScale = campaignScale * endlessHpMult;
+    const diffHp = isHardcore ? 1.2 : 1.0;
+    const diffDmg = isHardcore ? 1.18 : 1.0;
+    const diffSpd = isHardcore ? 1.07 : 1.0;
+
+    this.maxHp = Math.round(spec.hp * waveScale * diffHp);
+    this.hp = this.maxHp;
+    this.shieldHp = spec.shieldHp ? Math.round(spec.shieldHp * waveScale * diffHp) : 0;
+    this.maxShieldHp = this.shieldHp;
+    this.speed = spec.speed * diffSpd * endlessSpdMult * (0.94 + Math.random() * 0.12);
+    this.damage = Math.round(spec.damage * (1 + (Math.min(waveNum, 10) - 1) * 0.08) * endlessDmgMult * diffDmg);
+    this.attackRate = spec.attackRate;
+    // Spread ranged units across a staggered formation band so they never stack on the exact same pixel
+    if (type === 'catapult') {
+      this.range = spec.range + (Math.random() - 0.3) * 210;
+    } else if (type === 'archer' || type === 'drummer') {
+      this.range = spec.range + (Math.random() - 0.5) * 140;
+    } else {
+      this.range = spec.range + (Math.random() - 0.5) * 10;
+    }
+    this.gold = isHardcore ? Math.max(6, Math.round(spec.gold * 0.9)) : spec.gold;
+    this.score = isHardcore ? Math.round(spec.score * 1.5) : spec.score;
+
+    this.x = WORLD_W + 30 + Math.random() * 35;
+    this.y = spec.isFlying ? 120 + Math.random() * 120 : GROUND_Y;
+    this.vx = 0;
+    this.vy = 0;
+
+    this.state = spec.isFlying ? 'glide' : 'march'; // glide | march | attack | climb | grabbed | flung | dead
+    this.dropX = spec.isFlying ? CASTLE_X + 18 + Math.random() * 290 : 0;
+    this.attackTimer = 0.25 + Math.random() * 0.35;
+    this.animPhase = Math.random() * Math.PI * 2;
+    this.swingAnim = 0;
+    this.hitFlash = 0;
+    this.burnTimer = 0;
+    this.slowTimer = 0;
+    this.ralliedTimer = 0;
+    this.peakAirY = GROUND_Y;
+
+    // Ragdoll / death properties
+    this.deadTimer = 0;
+    this.rotation = 0;
+    this.vRot = 0;
+    this.kegDetonated = false;
+  }
+
+  get canBeGrabbed() {
+    if (this.state === 'dead' || this.state === 'grabbed') return false;
+    if (this.type === 'shieldbearer') return this.shieldHp <= 0;
+    return !!this.spec.grabbable;
+  }
+
+  getHeadPos() {
+    if (this.spec.headRadius <= 0) return null;
+    const h = this.spec.height;
+    return {
+      x: this.x,
+      y: this.y - h + this.spec.headRadius,
+      r: this.spec.headRadius + 3, // slight generosity for satisfying headshots
+    };
+  }
+
+  getBodyBounds() {
+    const w = this.spec.width || 24 * this.spec.scale;
+    const h = this.spec.height;
+    return {
+      left: this.x - w * 0.5,
+      right: this.x + w * 0.5,
+      top: this.y - h,
+      bottom: this.y,
+    };
+  }
+
+  hasFrontShield() {
+    return this.type === 'shieldbearer' && this.shieldHp > 0 && this.state !== 'flung' && this.state !== 'grabbed';
+  }
+
+  takeDamage(amount, { isHeadshot = false, knockbackX = 0, knockbackY = 0 } = {}) {
+    if (this.state === 'dead') return false;
+    this.hp -= amount;
+    this.hitFlash = 0.14;
+    if (knockbackX && !this.spec.isBoss && this.type !== 'ram' && this.type !== 'catapult' && this.type !== 'juggernaut') {
+      this.x = Math.min(WORLD_W + 40, this.x + knockbackX);
+    }
+    if (knockbackY && this.canBeGrabbed && this.state !== 'climb') {
+      this.state = 'flung';
+      this.vy = knockbackY;
+      this.vx = knockbackX * 2.2;
+      this.peakAirY = this.y;
+    }
+    if (this.hp <= 0) {
+      this.die(knockbackX || (isHeadshot ? 130 : 75), isHeadshot ? -190 : -110);
+      return true;
+    }
+    return false;
+  }
+
+  die(launchVx = 80, launchVy = -140) {
+    this.state = 'dead';
+    this.hp = 0;
+    this.vx = launchVx;
+    this.vy = launchVy;
+    this.vRot = (Math.random() > 0.5 ? 1 : -1) * (4 + Math.random() * 5);
+    this.deadTimer = 1.6;
+  }
+}
+
+export class Pikeman {
+  constructor(slotIndex) {
+    this.id = nextId++;
+    this.slotIndex = slotIndex;
+    this.rallyX = CASTLE_X + 46 + slotIndex * 28;
+    this.x = CASTLE_X + 12;
+    this.y = GROUND_Y;
+    this.maxHp = 115;
+    this.hp = this.maxHp;
+    this.damage = 19;
+    this.speed = 86;
+    this.attackRate = 0.85;
+    this.attackTimer = 0;
+    this.animPhase = Math.random() * Math.PI * 2;
+    this.swingAnim = 0;
+    this.hitFlash = 0;
+    this.alive = true;
+    this.respawnTimer = 0;
+  }
+}
+
+export class Projectile {
+  constructor({
+    x,
+    y,
+    vx,
+    vy,
+    damage,
+    owner = 'player', // player | tower | enemy
+    kind = 'arrow', // arrow | fireArrow | boulder | enemyBoulder
+    pierce = 0,
+    radius = 6,
+  }) {
+    this.id = nextId++;
+    this.x = x;
+    this.y = y;
+    this.vx = vx;
+    this.vy = vy;
+    this.damage = damage;
+    this.owner = owner;
+    this.kind = kind;
+    this.pierce = pierce;
+    this.radius = radius;
+    this.hitIds = new Set();
+    this.alive = true;
+    this.stuck = false;
+    this.stuckTimer = 0;
+    this.angle = Math.atan2(vy, vx);
+    this.trail = [];
+  }
+
+  update(dt, windAccel = 0) {
+    if (this.stuck) {
+      this.stuckTimer -= dt;
+      if (this.stuckTimer <= 0) this.alive = false;
+      return;
+    }
+
+    this.trail.push({ x: this.x, y: this.y });
+    if (this.trail.length > 7) this.trail.shift();
+
+    // Wind affects arrows (not heavy boulders or ballista bolts)
+    if (this.kind === 'arrow' || this.kind === 'fireArrow') {
+      this.vx += windAccel * dt;
+    }
+
+    this.vy += GRAVITY * dt;
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+    this.angle = Math.atan2(this.vy, this.vx);
+
+    if (this.y >= GROUND_Y) {
+      this.y = GROUND_Y;
+      if (this.kind === 'boulder' || this.kind === 'enemyBoulder' || this.kind === 'fireBomb') {
+        this.alive = false;
+        this.explodedOnGround = true;
+      } else {
+        this.stuck = true;
+        this.stuckTimer = 2.4;
+      }
+    }
+
+    if (this.x < -80 || this.x > WORLD_W + 140 || this.y > WORLD_H + 80) {
+      this.alive = false;
+    }
+  }
+}
+
+export class TarPool {
+  constructor(x, width, duration, dps, slow) {
+    this.x = x;
+    this.width = width;
+    this.duration = duration;
+    this.maxDuration = duration;
+    this.dps = dps;
+    this.slow = slow;
+    this.tickPhase = 0;
+  }
+}
+
+export class Particle {
+  constructor({ x, y, vx, vy, size = 3, color = '#1e1b18', life = 0.6, gravity = 550, shape = 'dot' }) {
+    this.x = x;
+    this.y = y;
+    this.vx = vx;
+    this.vy = vy;
+    this.size = size;
+    this.color = color;
+    this.life = life;
+    this.maxLife = life;
+    this.gravity = gravity;
+    this.shape = shape;
+  }
+
+  update(dt) {
+    this.vy += this.gravity * dt;
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+    if (this.y > GROUND_Y && this.vy > 0) {
+      this.y = GROUND_Y;
+      this.vx *= 0.5;
+      this.vy *= -0.25;
+    }
+    this.life -= dt;
+  }
+}
+
+export class FloatingText {
+  constructor(x, y, text, color = '#1e1b18', scale = 1.0) {
+    this.x = x;
+    this.y = y;
+    this.text = text;
+    this.color = color;
+    this.scale = scale;
+    this.life = 0.95;
+    this.maxLife = 0.95;
+  }
+
+  update(dt) {
+    this.y -= 42 * dt;
+    this.life -= dt;
+  }
+}

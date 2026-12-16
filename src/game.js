@@ -1,0 +1,1820 @@
+import {
+  ABILITY_BASE,
+  CAMPAIGN_WAVES,
+  CASTLE_TOP_Y,
+  CASTLE_X,
+  GRAVITY,
+  GROUND_Y,
+  SIEGE_CONDITIONS,
+  UPGRADE_DEFS,
+  WORLD_W,
+} from './constants.js';
+import { sound } from './audio.js';
+import { Enemy, FloatingText, Particle, Pikeman, Projectile, TarPool } from './entities.js';
+import { buildWaveSchedule } from './waves.js';
+
+const STORAGE_KEY = 'stick_bastion_records_v1';
+const SAVE_KEY = 'stick_bastion_save_v1';
+
+export class Game {
+  constructor(callbacks) {
+    this.callbacks = callbacks; // { onHudUpdate, onWaveBanner, onWaveClear, onGameEnd }
+    this.reset('standard', true);
+  }
+
+  reset(difficulty = 'standard', stayOnTitle = false) {
+    this.difficulty = difficulty;
+    this.isHardcore = difficulty === 'hardcore';
+    this.phase = stayOnTitle ? 'title' : 'playing'; // title | playing | intermission | victory | defeat
+    this.paused = false;
+    this.endlessMode = false;
+
+    this.elapsed = 0;
+    this.wave = 1;
+    this.waveTimer = 0;
+    this.waveSchedule = null;
+    this.spawnIndex = 0;
+
+    this.castleMaxHp = this.isHardcore ? 440 : 500;
+    this.castleHp = this.castleMaxHp;
+    this.gold = this.isHardcore ? 50 : 65;
+    this.score = 0;
+
+    this.kills = 0;
+    this.headshots = 0;
+    this.flings = 0;
+    this.arrowsFired = 0;
+    this.arrowsHit = 0;
+
+    this.combo = 0;
+    this.comboTimer = 0;
+
+    this.upgrades = {
+      bowPower: 0,
+      wallFortify: 0,
+      moat: 0,
+      gateSpikes: 0,
+      brazier: 0,
+      treasury: 0,
+      towerArchers: 0,
+      barracks: 0,
+      abilities: 0,
+      ballista: 0,
+      mortar: 0,
+      masons: 0,
+      veteran: 0,
+      warhorn: 0,
+      repair: 0,
+      sunfire: 0,
+      aegis: 0,
+      cataclysm: 0,
+    };
+
+    this.condition = SIEGE_CONDITIONS.calm;
+    this.warhornTimer = 0;
+    this.ballistaTimer = 2.0;
+    this.ballistaAngle = 0;
+    this.mortarTimer = 2.8;
+    this.moatTick = 0;
+    this.sunfireBeams = []; // active visual beams [{ x, y, life }]
+    this.sunfireTick = 0;
+    this.overdrawTimer = 0;
+    this.waveSnapshot = null;
+
+    this.activeTool = 'bow'; // bow | grab
+    this.targetingAbility = null; // null | 'volley' | 'catapult'
+    this.cooldowns = { volley: 0, tar: 0, catapult: 0, gateslam: 0 };
+    this.shockwaves = []; // visual gate slam arcs [{ x, y, radius, maxRadius, life, maxLife }]
+
+    // Aim & pointer state
+    this.pointerWorld = { x: 640, y: 400 };
+    this.bowAimAngle = -0.25;
+    this.isDrawingBow = false;
+    this.bowPower = 0.35;
+
+    // Grab & fling state
+    this.grabbedEnemy = null;
+    this.hoveredEnemy = null;
+    this.grabSamples = [];
+
+    // Entities
+    this.enemies = [];
+    this.pikemen = [];
+    this.projectiles = [];
+    this.tarPools = [];
+    this.particles = [];
+    this.floatingTexts = [];
+    this.towerArcherTimers = [0.6, 1.1, 1.5, 1.9];
+    this.masonTimer = 0;
+    this.wallDamageCooldown = 0;
+
+    // Feedback
+    this.shakeTime = 0;
+    this.shakeIntensity = 0;
+    this.wallHitFlash = 0;
+
+    if (!stayOnTitle) {
+      this.startWave(1);
+    }
+    this.callbacks.onHudUpdate(this);
+  }
+
+  getBowOrigin() {
+    return { x: CASTLE_X - 12, y: CASTLE_TOP_Y - 36 };
+  }
+
+  getBowSpeed() {
+    const baseSpeed = 740 + this.upgrades.bowPower * 48;
+    return baseSpeed * (0.42 + this.bowPower * 0.72);
+  }
+
+  getBowLaunchVelocity() {
+    const speed = this.getBowSpeed();
+    return {
+      vx: Math.cos(this.bowAimAngle) * speed,
+      vy: Math.sin(this.bowAimAngle) * speed,
+    };
+  }
+
+  getAbilityCooldownMax(key) {
+    const base = ABILITY_BASE[key].cooldown;
+    return Math.max(4, base * Math.pow(0.88, this.upgrades.abilities));
+  }
+
+  getVeteranMultiplier() {
+    return Math.pow(1.1, this.upgrades.veteran || 0);
+  }
+
+  getDefenderHaste() {
+    return this.warhornTimer > 0 ? 1.4 : 1.0;
+  }
+
+  isOverdrawSweetSpot() {
+    return this.isDrawingBow && this.bowPower >= 0.96 && this.overdrawTimer > 0 && this.overdrawTimer <= 0.45;
+  }
+
+  getUpgradeCost(id) {
+    const def = UPGRADE_DEFS.find((u) => u.id === id);
+    if (!def) return 9999;
+    const lvl = this.upgrades[id] || 0;
+    if (def.isConsumable) return def.baseCost;
+    return Math.round(def.baseCost * Math.pow(def.costScale, lvl));
+  }
+
+  getUpgradeSellValue(id) {
+    const def = UPGRADE_DEFS.find((u) => u.id === id);
+    if (!def || def.isConsumable) return 0;
+    const lvl = this.upgrades[id] || 0;
+    if (lvl <= 0) return 0;
+    const prevCost = Math.round(def.baseCost * Math.pow(def.costScale, lvl - 1));
+    return Math.round(prevCost * 0.75);
+  }
+
+  sellUpgrade(id) {
+    const def = UPGRADE_DEFS.find((u) => u.id === id);
+    if (!def || def.isConsumable) return false;
+    const lvl = this.upgrades[id] || 0;
+    if (lvl <= 0) return false;
+
+    const refund = this.getUpgradeSellValue(id);
+    this.upgrades[id] = lvl - 1;
+    this.gold += refund;
+
+    if (id === 'wallFortify') {
+      this.castleMaxHp = Math.max(100, this.castleMaxHp - 150);
+      this.castleHp = Math.min(this.castleHp, this.castleMaxHp);
+    } else if (id === 'aegis') {
+      this.castleMaxHp = Math.max(100, this.castleMaxHp - 400);
+      this.castleHp = Math.min(this.castleHp, this.castleMaxHp);
+    } else if (id === 'barracks' || id === 'veteran') {
+      this.syncPikemen();
+    }
+
+    sound.playCoin();
+    this.saveRun();
+    this.callbacks.onHudUpdate(this);
+    return true;
+  }
+
+  canAffordAnyUpgrade() {
+    for (const def of UPGRADE_DEFS) {
+      if (def.id === 'repair' && this.castleHp >= this.castleMaxHp) continue;
+      const lvl = this.upgrades[def.id] || 0;
+      if (!def.isConsumable && !def.isRepeatable && lvl >= def.maxLevel) continue;
+      if (this.gold >= this.getUpgradeCost(def.id)) return true;
+    }
+    return false;
+  }
+
+  buyUpgrade(id) {
+    const def = UPGRADE_DEFS.find((u) => u.id === id);
+    if (!def) return false;
+    const lvl = this.upgrades[id] || 0;
+    if (!def.isConsumable && !def.isRepeatable && lvl >= def.maxLevel) return false;
+    if (id === 'repair' && this.castleHp >= this.castleMaxHp) return false;
+
+    const cost = this.getUpgradeCost(id);
+    if (this.gold < cost) return false;
+
+    this.gold -= cost;
+    if (!def.isConsumable) {
+      this.upgrades[id] = lvl + 1;
+    }
+
+    if (id === 'wallFortify') {
+      this.castleMaxHp += 150;
+      this.castleHp = Math.min(this.castleMaxHp, this.castleHp + 120);
+    } else if (id === 'repair') {
+      this.castleHp = Math.min(this.castleMaxHp, this.castleHp + 120);
+    } else if (id === 'warhorn') {
+      this.cooldowns.volley = 0;
+      this.cooldowns.tar = 0;
+      this.cooldowns.catapult = 0;
+      this.cooldowns.gateslam = 0;
+      this.warhornTimer = 15.0;
+      sound.playWaveHorn();
+      this.floatingTexts.push(new FloatingText(CASTLE_X + 20, CASTLE_TOP_Y - 50, 'WARHORN SURGE!', '#c98a1c', 1.25));
+    } else if (id === 'aegis') {
+      this.castleMaxHp += 400;
+      this.castleHp = Math.min(this.castleMaxHp, this.castleHp + 400);
+      sound.playVictory();
+      this.floatingTexts.push(new FloatingText(CASTLE_X + 10, CASTLE_TOP_Y - 60, 'AEGIS WARD FORGED!', '#28568a', 1.3));
+    } else if (id === 'cataclysm') {
+      this.triggerCataclysm();
+    } else if (id === 'barracks' || id === 'veteran') {
+      this.syncPikemen();
+    }
+
+    sound.playCoin();
+    this.saveRun();
+    this.callbacks.onHudUpdate(this);
+    return true;
+  }
+
+  syncPikemen() {
+    const desired = Math.min(4, this.upgrades.barracks);
+    const vet = this.getVeteranMultiplier();
+    const extraRanks = Math.max(0, this.upgrades.barracks - 4);
+    while (this.pikemen.length < desired) {
+      this.pikemen.push(new Pikeman(this.pikemen.length));
+    }
+    if (this.pikemen.length > desired) {
+      this.pikemen.length = desired;
+    }
+    for (const p of this.pikemen) {
+      p.maxHp = Math.round((115 + Math.min(3, Math.max(0, this.upgrades.barracks - 1)) * 25 + extraRanks * 30) * vet);
+      p.hp = Math.min(p.hp, p.maxHp);
+      p.damage = Math.round((19 + Math.min(3, Math.max(0, this.upgrades.barracks - 1)) * 5 + extraRanks * 7) * vet);
+      if (!p.alive && this.phase === 'intermission') {
+        p.alive = true;
+        p.hp = p.maxHp;
+        p.x = CASTLE_X + 12;
+      }
+    }
+  }
+
+  startWave(waveNum) {
+    // Snapshot state at wave start so player can retry this wave on defeat
+    this.waveSnapshot = structuredClone({
+      wave: waveNum,
+      endlessMode: this.endlessMode,
+      castleMaxHp: this.castleMaxHp,
+      castleHp: Math.max(Math.round(this.castleMaxHp * 0.5), this.castleHp),
+      gold: this.gold,
+      score: this.score,
+      kills: this.kills,
+      headshots: this.headshots,
+      flings: this.flings,
+      arrowsFired: this.arrowsFired,
+      arrowsHit: this.arrowsHit,
+      upgrades: this.upgrades,
+    });
+
+    this.wave = waveNum;
+    this.phase = 'playing';
+    this.waveTimer = 0;
+    this.spawnIndex = 0;
+    this.waveSchedule = buildWaveSchedule(waveNum, this.isHardcore);
+    this.condition = SIEGE_CONDITIONS[this.waveSchedule.condition] || SIEGE_CONDITIONS.calm;
+
+    // Clear leftover entities/projectiles/pools cleanly
+    this.enemies = [];
+    this.projectiles = [];
+    this.tarPools = [];
+    this.particles = [];
+    this.floatingTexts = [];
+    this.grabbedEnemy = null;
+    this.isDrawingBow = false;
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.warhornTimer = 0;
+    this.wallDamageCooldown = 0;
+    this.cooldowns = { volley: 0, tar: 0, catapult: 0, gateslam: 0 };
+    this.shockwaves = [];
+
+    // Respawn / heal pikemen at start of wave
+    for (const p of this.pikemen) {
+      p.alive = true;
+      p.hp = p.maxHp;
+      p.x = CASTLE_X + 14;
+      p.respawnTimer = 0;
+    }
+
+    sound.playWaveHorn();
+    this.saveRun();
+    const sub = this.condition.label
+      ? `${this.waveSchedule.title} · ${this.condition.label}`
+      : this.waveSchedule.title;
+    this.callbacks.onWaveBanner(`WAVE ${waveNum}`, sub);
+    this.callbacks.onHudUpdate(this);
+  }
+
+  retryCurrentWave() {
+    if (!this.waveSnapshot) {
+      this.reset(this.difficulty, false);
+      return;
+    }
+    const snap = structuredClone(this.waveSnapshot);
+    this.endlessMode = snap.endlessMode;
+    this.castleMaxHp = snap.castleMaxHp;
+    this.castleHp = snap.castleHp;
+    this.gold = snap.gold;
+    this.score = snap.score;
+    this.kills = snap.kills;
+    this.headshots = snap.headshots;
+    this.flings = snap.flings;
+    this.arrowsFired = snap.arrowsFired;
+    this.arrowsHit = snap.arrowsHit;
+    this.upgrades = snap.upgrades;
+    this.pikemen = [];
+    this.syncPikemen();
+    this.startWave(snap.wave);
+  }
+
+  continueEndless() {
+    this.endlessMode = true;
+    this.startWave(this.wave + 1);
+  }
+
+  update(dt) {
+    if (this.phase === 'title' || this.phase === 'victory' || this.phase === 'defeat' || this.paused) {
+      return;
+    }
+
+    const step = Math.min(dt, 0.05);
+    this.elapsed += step;
+
+    if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - step);
+    if (this.wallHitFlash > 0) this.wallHitFlash = Math.max(0, this.wallHitFlash - step * 3);
+
+    // Cooldowns
+    for (const key of Object.keys(this.cooldowns)) {
+      if (this.cooldowns[key] > 0) {
+        this.cooldowns[key] = Math.max(0, this.cooldowns[key] - step);
+      }
+    }
+
+    // Combo decay
+    if (this.comboTimer > 0) {
+      this.comboTimer -= step;
+      if (this.comboTimer <= 0) {
+        this.combo = 0;
+      }
+    }
+
+    // Warhorn buff timer
+    if (this.warhornTimer > 0) {
+      this.warhornTimer = Math.max(0, this.warhornTimer - step);
+    }
+
+    // Bow draw charging + Overdraw sweet spot
+    if (this.isDrawingBow) {
+      const chargeRate = (1.15 + this.upgrades.bowPower * 0.14) * this.getDefenderHaste();
+      this.bowPower = Math.min(1, this.bowPower + step * chargeRate);
+      if (this.bowPower >= 0.96) {
+        this.overdrawTimer += step;
+      }
+      this.updateBowAim(this.pointerWorld);
+    } else {
+      this.overdrawTimer = 0;
+    }
+
+    // Spawn enemies from schedule
+    if (this.phase === 'playing' && this.waveSchedule) {
+      this.waveTimer += step;
+      while (
+        this.spawnIndex < this.waveSchedule.events.length &&
+        this.waveSchedule.events[this.spawnIndex].time <= this.waveTimer
+      ) {
+        const ev = this.waveSchedule.events[this.spawnIndex++];
+        this.enemies.push(new Enemy(ev.type, this.wave, this.isHardcore));
+      }
+    }
+
+    // Passive Mason repair (only when wall hasn't taken damage in the last 3s)
+    if (this.wallDamageCooldown > 0) {
+      this.wallDamageCooldown = Math.max(0, this.wallDamageCooldown - step);
+    }
+    if (this.upgrades.masons > 0 && this.wallDamageCooldown <= 0 && this.castleHp < this.castleMaxHp && this.phase === 'playing') {
+      this.masonTimer += step;
+      if (this.masonTimer >= 1.0) {
+        this.masonTimer -= 1.0;
+        const heal = this.upgrades.masons * 2.5;
+        this.castleHp = Math.min(this.castleMaxHp, this.castleHp + heal);
+      }
+    }
+
+    this.updateTowerArchers(step);
+    this.updateBallista(step);
+    this.updateMortar(step);
+    this.updateSunfire(step);
+    this.updateMoat(step);
+    this.updateTarPools(step);
+    this.updatePikemen(step);
+    this.updateEnemies(step);
+    this.updateProjectiles(step);
+    this.updateParticlesAndText(step);
+
+    // Check wave completion
+    if (this.phase === 'playing' && this.waveSchedule) {
+      const allSpawned = this.spawnIndex >= this.waveSchedule.events.length;
+      const aliveCount = this.enemies.filter((e) => e.state !== 'dead').length;
+      if (allSpawned && aliveCount === 0) {
+        this.handleWaveCleared();
+      }
+    }
+
+    this.callbacks.onHudUpdate(this);
+  }
+
+  updateTowerArchers(dt) {
+    const lvl = this.upgrades.towerArchers;
+    const count = Math.min(4, lvl);
+    if (count <= 0) return;
+
+    const liveEnemies = this.enemies.filter((e) => e.state !== 'dead' && e.x < WORLD_W - 20);
+    if (liveEnemies.length === 0) return;
+
+    const slots = [
+      { x: CASTLE_X - 66, y: CASTLE_TOP_Y - 28 },
+      { x: CASTLE_X - 104, y: CASTLE_TOP_Y - 28 },
+      { x: 46, y: this.upgrades.wallFortify >= 1 ? CASTLE_TOP_Y - 123 : CASTLE_TOP_Y - 28 },
+      { x: 78, y: this.upgrades.wallFortify >= 1 ? CASTLE_TOP_Y - 123 : CASTLE_TOP_Y - 28 },
+    ];
+
+    const haste = this.getDefenderHaste();
+    const vet = this.getVeteranMultiplier();
+
+    const extraArcherRanks = Math.max(0, lvl - 4);
+    for (let i = 0; i < count; i++) {
+      this.towerArcherTimers[i] -= dt * haste;
+      if (this.towerArcherTimers[i] <= 0) {
+        this.towerArcherTimers[i] = Math.max(0.85, 1.85 - Math.min(0.85, lvl * 0.08)) + Math.random() * 0.25;
+        // Pick closest enemy (prioritize drummers, climbers & sappers)
+        const target = liveEnemies.reduce((best, cur) => {
+          const bonusCur = cur.type === 'sapper' || cur.type === 'climber' || cur.type === 'drummer' ? 220 : 0;
+          const bonusBest = best.type === 'sapper' || best.type === 'climber' || best.type === 'drummer' ? 220 : 0;
+          return cur.x - bonusCur < best.x - bonusBest ? cur : best;
+        }, liveEnemies[0]);
+
+        const slot = slots[i];
+        const aimY = target.y - target.spec.height * 0.6;
+        const dx = target.x - slot.x - target.speed * 0.32;
+        const dy = aimY - slot.y;
+        const flightTime = Math.max(0.32, Math.min(1.05, Math.hypot(dx, dy) / 760));
+        const vx = dx / flightTime - 0.5 * this.condition.wind * flightTime + (Math.random() - 0.5) * 38;
+        const vy = (dy - 0.5 * GRAVITY * flightTime * flightTime) / flightTime + (Math.random() - 0.5) * 28;
+
+        const hasBrazier = this.upgrades.brazier > 0;
+        const brazierBonus = hasBrazier ? 1 + this.upgrades.brazier * 0.2 : 1.0;
+        const eliteMult = 1 + extraArcherRanks * 0.22;
+        this.projectiles.push(
+          new Projectile({
+            x: slot.x,
+            y: slot.y,
+            vx,
+            vy,
+            damage: Math.round((16 + this.upgrades.bowPower * 3) * vet * brazierBonus * eliteMult),
+            owner: 'tower',
+            kind: hasBrazier ? 'fireArrow' : 'arrow',
+          })
+        );
+      }
+    }
+  }
+
+  updateBallista(dt) {
+    const lvl = this.upgrades.ballista;
+    if (lvl <= 0 || this.phase !== 'playing') return;
+
+    const liveEnemies = this.enemies.filter((e) => e.state !== 'dead' && e.x < WORLD_W - 15);
+    if (liveEnemies.length === 0) return;
+
+    // Prioritize heavy siege targets (Warlord, Ram, Catapult, Drummer)
+    const target = liveEnemies.reduce((best, cur) => {
+      const prio = (e) =>
+        e.type === 'warlord'
+          ? 520
+          : e.type === 'juggernaut'
+            ? 460
+            : e.type === 'ram'
+              ? 420
+              : e.type === 'catapult'
+                ? 360
+                : e.type === 'drummer'
+                  ? 320
+                  : e.type === 'lancer'
+                    ? 260
+                    : 0;
+      const scCur = prio(cur) - cur.x * 0.25;
+      const scBest = prio(best) - best.x * 0.25;
+      return scCur > scBest ? cur : best;
+    }, liveEnemies[0]);
+
+    const originX = CASTLE_X - 38;
+    const originY = CASTLE_TOP_Y - 6;
+    const speed = 1180;
+    const baseAimY = target.y - target.spec.height * 0.52;
+
+    // Predictive ballistic solver: lead moving target & solve exact gravity arc
+    let dx = Math.max(20, target.x - originX);
+    let dy = baseAimY - originY;
+    let angle = Math.atan2(dy, dx);
+
+    for (let iter = 0; iter < 3; iter++) {
+      const t = Math.hypot(dx, dy) / speed;
+      const slowMult = target.slowTimer > 0 ? 0.48 : 1.0;
+      const condSpd = this.condition?.speedMult || 1.0;
+      const leadX =
+        target.state === 'march'
+          ? Math.max(CASTLE_X + 18, target.x - target.speed * slowMult * condSpd * t)
+          : target.x;
+      const leadY =
+        target.state === 'climb'
+          ? Math.max(CASTLE_TOP_Y + 10, baseAimY - (target.spec.climbSpeed || 42) * slowMult * t)
+          : baseAimY;
+      dx = Math.max(20, leadX - originX);
+      dy = leadY - originY;
+      const a = (GRAVITY * dx * dx) / (2 * speed * speed);
+      const disc = dx * dx - 4 * a * (a - dy);
+      const u = disc >= 0 ? (-dx + Math.sqrt(disc)) / (2 * a) : -dx / (2 * a);
+      angle = Math.atan(u);
+    }
+
+    this.ballistaAngle = Math.max(-1.1, Math.min(1.35, angle));
+
+    this.ballistaTimer -= dt * this.getDefenderHaste();
+    if (this.ballistaTimer <= 0) {
+      this.ballistaTimer = Math.max(2.6, 6.4 - lvl * 0.45);
+      const vet = this.getVeteranMultiplier();
+      this.projectiles.push(
+        new Projectile({
+          x: originX + Math.cos(this.ballistaAngle) * 18,
+          y: originY + Math.sin(this.ballistaAngle) * 18,
+          vx: Math.cos(this.ballistaAngle) * speed,
+          vy: Math.sin(this.ballistaAngle) * speed,
+          damage: Math.round((75 + lvl * 28) * vet),
+          owner: 'tower',
+          kind: 'ballistaBolt',
+          pierce: Math.min(8, 2 + Math.floor(lvl / 2)),
+          radius: 9,
+        })
+      );
+      sound.playWallHit(false);
+    }
+  }
+
+  updateMortar(dt) {
+    const lvl = this.upgrades.mortar;
+    if (lvl <= 0 || this.phase !== 'playing') return;
+
+    const liveEnemies = this.enemies.filter((e) => e.state !== 'dead' && e.x < WORLD_W - 20);
+    if (liveEnemies.length === 0) return;
+
+    this.mortarTimer -= dt * this.getDefenderHaste();
+    if (this.mortarTimer <= 0) {
+      this.mortarTimer = Math.max(3.4, 7.6 - lvl * 0.55);
+      // Target the densest enemy cluster
+      let bestTarget = liveEnemies[0];
+      let bestNeighbors = -1;
+      for (const e of liveEnemies) {
+        let count = 0;
+        for (const other of liveEnemies) {
+          if (Math.abs(other.x - e.x) <= 95) count++;
+        }
+        if (count > bestNeighbors) {
+          bestNeighbors = count;
+          bestTarget = e;
+        }
+      }
+
+      const startX = CASTLE_X - 88;
+      const startY = CASTLE_TOP_Y - 10;
+      const tx = Math.max(CASTLE_X + 60, bestTarget.x - bestTarget.speed * 0.55);
+      const t = 1.15;
+      const vx = (tx - startX) / t;
+      const vy = (GROUND_Y - startY - 0.5 * GRAVITY * t * t) / t;
+      const vet = this.getVeteranMultiplier();
+
+      this.projectiles.push(
+        new Projectile({
+          x: startX,
+          y: startY,
+          vx,
+          vy,
+          damage: Math.round((58 + lvl * 24) * vet),
+          owner: 'tower',
+          kind: 'fireBomb',
+          radius: 10,
+        })
+      );
+      sound.playExplosion(false);
+    }
+  }
+
+  updateSunfire(dt) {
+    for (let i = this.sunfireBeams.length - 1; i >= 0; i--) {
+      this.sunfireBeams[i].life -= dt;
+      if (this.sunfireBeams[i].life <= 0) this.sunfireBeams.splice(i, 1);
+    }
+
+    const lvl = this.upgrades.sunfire;
+    if (lvl <= 0 || this.phase !== 'playing') return;
+
+    this.sunfireTick -= dt * this.getDefenderHaste();
+    if (this.sunfireTick <= 0) {
+      this.sunfireTick = 0.25;
+      const live = this.enemies
+        .filter((e) => e.state !== 'dead' && e.x <= WORLD_W - 10)
+        .sort((a, b) => b.hp - a.hp);
+
+      const beamCount = Math.min(3, lvl);
+      const dps = (85 + (lvl - 1) * 45) * this.getVeteranMultiplier();
+
+      for (let i = 0; i < Math.min(beamCount, live.length); i++) {
+        const target = live[i];
+        const tx = target.x;
+        const ty = target.y - target.spec.height * 0.55;
+        this.sunfireBeams.push({ x: tx, y: ty, life: 0.26 });
+        target.burnTimer = 2.0;
+        if (target.shieldHp > 0) target.shieldHp = Math.max(0, target.shieldHp - 25);
+        const killed = target.takeDamage(Math.round(dps * 0.25));
+        this.spawnSparks(tx, ty, '#e9b23b', 3);
+        if (killed) this.onEnemyKilled(target, false);
+      }
+    }
+  }
+
+  triggerCataclysm() {
+    const vet = this.getVeteranMultiplier();
+    sound.playExplosion(true);
+    this.triggerShake(14, 0.5);
+    this.floatingTexts.push(new FloatingText(WORLD_W * 0.52, 180, 'RAIN OF RUIN!', '#c2352b', 1.5));
+
+    for (let i = 0; i < 18; i++) {
+      const dropX = CASTLE_X + 80 + (i / 17) * (WORLD_W - CASTLE_X - 130) + (Math.random() - 0.5) * 35;
+      const isBoulder = i % 2 === 0;
+      this.projectiles.push(
+        new Projectile({
+          x: dropX - 180 - Math.random() * 90,
+          y: -40 - Math.random() * 260,
+          vx: 260 + Math.random() * 80,
+          vy: 420 + Math.random() * 160,
+          damage: Math.round((isBoulder ? 185 : 110) * vet),
+          owner: 'player',
+          kind: isBoulder ? 'fireBomb' : 'fireArrow',
+          pierce: isBoulder ? 0 : 2,
+          radius: isBoulder ? 12 : 6,
+        })
+      );
+    }
+  }
+
+  updateMoat(dt) {
+    const lvl = this.upgrades.moat;
+    if (lvl <= 0 || this.phase !== 'playing') return;
+
+    this.moatTick += dt;
+    if (this.moatTick < 0.35) return;
+    this.moatTick -= 0.35;
+
+    const dps = 10 + (lvl - 1) * 12;
+    const moatRight = CASTLE_X + Math.min(180, 90 + lvl * 18);
+    for (const e of this.enemies) {
+      if (e.state === 'dead' || e.state === 'grabbed' || e.state === 'flung' || e.state === 'climb' || e.state === 'glide') {
+        continue;
+      }
+      if (e.x >= CASTLE_X && e.x <= moatRight) {
+        e.slowTimer = Math.max(e.slowTimer, 0.5);
+        const killed = e.takeDamage(Math.round(dps * 0.35));
+        if (killed) this.onEnemyKilled(e, false);
+      }
+    }
+  }
+
+  updateTarPools(dt) {
+    for (let i = this.tarPools.length - 1; i >= 0; i--) {
+      const pool = this.tarPools[i];
+      pool.duration -= dt;
+      pool.tickPhase += dt;
+      if (pool.tickPhase >= 0.35) {
+        pool.tickPhase -= 0.35;
+        for (const e of this.enemies) {
+          if (e.state === 'dead' || e.state === 'grabbed' || e.state === 'flung' || e.state === 'climb') continue;
+          if (e.x >= pool.x && e.x <= pool.x + pool.width) {
+            e.burnTimer = 1.0;
+            e.slowTimer = 0.8;
+            const killed = e.takeDamage(pool.dps * 0.35);
+            if (killed) this.onEnemyKilled(e, false);
+          }
+        }
+      }
+      if (pool.duration <= 0) {
+        this.tarPools.splice(i, 1);
+      }
+    }
+  }
+
+  updatePikemen(dt) {
+    for (const p of this.pikemen) {
+      if (!p.alive) {
+        p.respawnTimer -= dt;
+        if (p.respawnTimer <= 0 && this.phase === 'playing') {
+          p.alive = true;
+          p.hp = p.maxHp;
+          p.x = CASTLE_X + 10;
+        }
+        continue;
+      }
+
+      if (p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - dt);
+      if (p.swingAnim > 0) p.swingAnim = Math.max(0, p.swingAnim - dt * 3.5);
+      if (p.attackTimer > 0) p.attackTimer -= dt;
+
+      // Find nearest ground enemy in front of castle
+      let target = null;
+      let bestDist = Infinity;
+      for (const e of this.enemies) {
+        if (e.state === 'dead' || e.state === 'grabbed' || e.state === 'flung' || e.state === 'climb') continue;
+        if (e.x > CASTLE_X + 340) continue;
+        const d = Math.abs(e.x - p.x);
+        if (d < bestDist) {
+          bestDist = d;
+          target = e;
+        }
+      }
+
+      if (target && bestDist <= 46) {
+        if (p.attackTimer <= 0) {
+          p.attackTimer = p.attackRate;
+          p.swingAnim = 1;
+          const killed = target.takeDamage(p.damage, { knockbackX: 8 });
+          this.spawnSparks(target.x - 10, target.y - 26, '#1e1b18', 4);
+          if (killed) this.onEnemyKilled(target, false);
+        }
+      } else {
+        const destX = target ? Math.min(CASTLE_X + 260, target.x - 36) : p.rallyX;
+        const diff = destX - p.x;
+        if (Math.abs(diff) > 3) {
+          p.x += Math.sign(diff) * Math.min(Math.abs(diff), p.speed * dt);
+          p.animPhase += dt * 9;
+        }
+      }
+    }
+  }
+
+  updateEnemies(dt) {
+    // Check if any Warlord is alive to grant rally speed aura
+    const warlords = this.enemies.filter((e) => e.type === 'warlord' && e.state !== 'dead');
+
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
+      if (e.swingAnim > 0) e.swingAnim = Math.max(0, e.swingAnim - dt * 3.0);
+      if (e.burnTimer > 0) e.burnTimer = Math.max(0, e.burnTimer - dt);
+      if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
+      if (e.ralliedTimer > 0) e.ralliedTimer = Math.max(0, e.ralliedTimer - dt);
+
+      if (e.state === 'dead') {
+        e.deadTimer -= dt;
+        e.vy += GRAVITY * dt;
+        e.x += e.vx * dt;
+        e.y += e.vy * dt;
+        e.rotation += e.vRot * dt;
+        if (e.y >= GROUND_Y) {
+          e.y = GROUND_Y;
+          e.vx *= 0.72;
+          e.vy *= -0.25;
+          e.vRot *= 0.6;
+        }
+        if (e.deadTimer <= 0) {
+          this.enemies.splice(i, 1);
+        }
+        continue;
+      }
+
+      if (e.state === 'grabbed') {
+        e.rotation = Math.sin(this.elapsed * 18) * 0.25;
+        continue;
+      }
+
+      if (e.state === 'flung') {
+        e.vy += GRAVITY * dt;
+        e.x += e.vx * dt;
+        e.y += e.vy * dt;
+        e.rotation += e.vRot * dt;
+        if (e.y < e.peakAirY) e.peakAirY = e.y;
+
+        if (e.x < CASTLE_X + 12) {
+          e.x = CASTLE_X + 12;
+          e.vx = Math.abs(e.vx) * 0.4;
+        } else if (e.x > WORLD_W - 15) {
+          e.x = WORLD_W - 15;
+          e.vx = -Math.abs(e.vx) * 0.4;
+        }
+
+        if (e.y >= GROUND_Y) {
+          e.y = GROUND_Y;
+          const dropHeight = GROUND_Y - e.peakAirY;
+          const impactSpeed = Math.abs(e.vy);
+          e.vx = 0;
+          e.vy = 0;
+          e.rotation = 0;
+          e.state = 'march';
+
+          if (dropHeight > 95 || impactSpeed > 440) {
+            const fallDmg = Math.round((dropHeight * 0.55 + impactSpeed * 0.14));
+            sound.playSplat();
+            this.spawnSparks(e.x, GROUND_Y - 6, '#1e1b18', 10);
+            this.triggerShake(5, 0.18);
+            const killed = e.takeDamage(fallDmg, { knockbackX: 0 });
+            this.floatingTexts.push(new FloatingText(e.x, e.y - 45, `SLAM! -${fallDmg}`, '#c2352b', 1.05));
+            if (killed) {
+              this.flings++;
+              this.onEnemyKilled(e, false, 'FLUNG!');
+            }
+            // Splash damage to nearby foes
+            for (const other of this.enemies) {
+              if (other === e || other.state === 'dead') continue;
+              if (Math.abs(other.x - e.x) < 48 && Math.abs(other.y - GROUND_Y) < 35) {
+                const splashKill = other.takeDamage(Math.round(fallDmg * 0.35), { knockbackX: 25 });
+                if (splashKill) this.onEnemyKilled(other, false);
+              }
+            }
+          }
+        }
+        continue;
+      }
+
+      // Warlord rally aura
+      for (const wl of warlords) {
+        if (wl !== e && Math.abs(wl.x - e.x) < 170) {
+          e.ralliedTimer = 0.5;
+        }
+      }
+
+      const moatSlow =
+        this.upgrades.moat > 0 &&
+        e.state === 'march' &&
+        e.x >= CASTLE_X &&
+        e.x <= CASTLE_X + Math.min(180, 90 + this.upgrades.moat * 18)
+          ? 1 - Math.min(0.65, 0.25 + this.upgrades.moat * 0.12)
+          : 1.0;
+      const slowMult = Math.min(e.slowTimer > 0 ? 0.48 : 1.0, moatSlow);
+      const rallyMult = e.ralliedTimer > 0 ? 1.28 : 1.0;
+      const condSpeed = this.condition.speedMult || 1.0;
+      const moveSpeed = e.speed * slowMult * rallyMult * condSpeed;
+
+      // Sky Raider gliding in from upper sky, then dropping onto mid-field or battlements!
+      if (e.state === 'glide') {
+        e.animPhase += dt * 7;
+        e.x -= moveSpeed * dt;
+        // Gently swoop downward toward castle/drop zone
+        const targetY = e.x <= e.dropX ? GROUND_Y : CASTLE_TOP_Y - 40 + Math.sin(this.elapsed * 3.5 + e.id) * 28;
+        e.y += Math.sign(targetY - e.y) * Math.min(Math.abs(targetY - e.y), 95 * dt);
+
+        if (e.x <= CASTLE_X + 14) {
+          // Landed directly on the battlements!
+          e.x = CASTLE_X + 10;
+          e.y = CASTLE_TOP_Y + 8;
+          e.state = 'climb'; // attacks from the top of the wall
+        } else if (e.x <= e.dropX && e.y >= GROUND_Y - 10) {
+          e.y = GROUND_Y;
+          e.state = 'march';
+        }
+        continue;
+      }
+
+      // Climber scaling the wall
+      if ((e.type === 'climber' || e.type === 'glider') && e.state === 'climb') {
+        e.animPhase += dt * 10;
+        if (e.y > CASTLE_TOP_Y + 8) {
+          e.y -= (e.spec.climbSpeed || 42) * slowMult * dt;
+        } else {
+          e.y = CASTLE_TOP_Y + 8;
+          e.attackTimer -= dt;
+          if (e.attackTimer <= 0) {
+            e.attackTimer = e.attackRate;
+            e.swingAnim = 1;
+            const dmg = Math.round(e.damage * (this.condition.dmgMult || 1.0));
+            this.damageCastle(dmg, false);
+          }
+        }
+        continue;
+      }
+
+      // Check engagement with friendly Pikeman (melee enemies only)
+      let blockingPikeman = null;
+      if (e.type !== 'archer' && e.type !== 'catapult' && e.type !== 'climber' && e.type !== 'drummer') {
+        for (const p of this.pikemen) {
+          if (!p.alive) continue;
+          if (e.x > p.x && e.x - p.x <= 34) {
+            blockingPikeman = p;
+            break;
+          }
+        }
+      }
+
+      if (blockingPikeman) {
+        if (e.type === 'sapper') {
+          this.detonateSapper(e, false);
+          continue;
+        }
+        e.state = 'attack';
+        e.attackTimer -= dt;
+        if (e.attackTimer <= 0) {
+          e.attackTimer = e.attackRate;
+          e.swingAnim = 1;
+          blockingPikeman.hp -= e.damage;
+          blockingPikeman.hitFlash = 0.16;
+          if (blockingPikeman.hp <= 0) {
+            blockingPikeman.alive = false;
+            blockingPikeman.respawnTimer = 14;
+            this.spawnSparks(blockingPikeman.x, blockingPikeman.y - 24, '#28568a', 10);
+          }
+        }
+        continue;
+      }
+
+      // Check castle stop distance (keep catapults & ranged units inside the visible battlefield)
+      const rawStopX = CASTLE_X + e.range + (e.spec.width ? e.spec.width * 0.45 : 8);
+      const stopX = Math.min(WORLD_W - 65, rawStopX);
+      if (e.x > stopX) {
+        e.state = 'march';
+        e.x -= moveSpeed * dt;
+        e.animPhase += dt * (moveSpeed * 0.14);
+      } else {
+        if (e.type === 'climber') {
+          e.state = 'climb';
+          e.x = CASTLE_X + 8;
+          continue;
+        }
+        if (e.type === 'sapper') {
+          this.detonateSapper(e, true);
+          continue;
+        }
+
+        e.state = 'attack';
+        const rangedHaste =
+          (e.type === 'archer' || e.type === 'catapult') && this.condition.rangedHaste ? this.condition.rangedHaste : 1.0;
+        e.attackTimer -= dt * rangedHaste;
+        if (e.attackTimer <= 0) {
+          e.attackTimer = e.attackRate;
+          e.swingAnim = 1;
+          if (e.type === 'archer') {
+            this.fireEnemyArrow(e);
+          } else if (e.type === 'catapult') {
+            this.fireEnemyBoulder(e);
+          } else if (e.type === 'drummer') {
+            this.pulseDrummerAura(e);
+          } else {
+            const dmg = Math.round(e.damage * (this.condition.dmgMult || 1.0));
+            this.damageCastle(dmg, e.type === 'ram' || e.type === 'warlord');
+          }
+        }
+      }
+    }
+  }
+
+  fireEnemyArrow(e) {
+    const startX = e.x - 14;
+    const startY = e.y - 35;
+    const targetX = CASTLE_X - 10;
+    const targetY = CASTLE_TOP_Y + 40 + Math.random() * 140;
+    const t = 0.85;
+    const vx = (targetX - startX) / t;
+    const vy = (targetY - startY - 0.5 * GRAVITY * t * t) / t;
+    this.projectiles.push(
+      new Projectile({
+        x: startX,
+        y: startY,
+        vx,
+        vy,
+        damage: e.damage,
+        owner: 'enemy',
+        kind: 'arrow',
+      })
+    );
+  }
+
+  fireEnemyBoulder(e) {
+    const startX = e.x - 12;
+    const startY = e.y - 52;
+    const targetX = CASTLE_X - 12;
+    const targetY = CASTLE_TOP_Y + 70;
+    const t = 1.45;
+    const vx = (targetX - startX) / t;
+    const vy = (targetY - startY - 0.5 * GRAVITY * t * t) / t;
+    sound.playWallHit(false);
+    this.projectiles.push(
+      new Projectile({
+        x: startX,
+        y: startY,
+        vx,
+        vy,
+        damage: e.damage,
+        owner: 'enemy',
+        kind: 'enemyBoulder',
+        radius: 11,
+      })
+    );
+  }
+
+  pulseDrummerAura(drummer) {
+    const r = drummer.spec.auraRadius || 210;
+    this.spawnSparks(drummer.x, drummer.y - 34, '#7a2570', 10);
+    for (const ally of this.enemies) {
+      if (ally === drummer || ally.state === 'dead') continue;
+      if (Math.hypot(ally.x - drummer.x, ally.y - drummer.y) <= r) {
+        ally.ralliedTimer = 2.4;
+        const heal = Math.round(ally.maxHp * 0.12);
+        if (ally.hp < ally.maxHp) {
+          ally.hp = Math.min(ally.maxHp, ally.hp + heal);
+        }
+      }
+    }
+    this.floatingTexts.push(new FloatingText(drummer.x, drummer.y - 64, 'WAR DRUM!', '#7a2570', 0.9));
+  }
+
+  detonateSapper(sapper, hitWall) {
+    if (sapper.kegDetonated) return;
+    sapper.kegDetonated = true;
+    sound.playExplosion(true);
+    this.triggerShake(11, 0.35);
+    this.spawnSparks(sapper.x, sapper.y - 36, '#d96b1f', 22);
+    this.spawnSparks(sapper.x, sapper.y - 36, '#1e1b18', 14);
+
+    if (hitWall) {
+      const dmg = Math.round(sapper.damage * (this.condition.dmgMult || 1.0));
+      this.damageCastle(dmg, true);
+      this.floatingTexts.push(new FloatingText(CASTLE_X + 10, GROUND_Y - 80, `BOOM! -${dmg}`, '#c2352b', 1.25));
+    } else {
+      // Friendly fire explosion damages nearby enemies!
+      const radius = sapper.spec.blastRadius || 110;
+      const dmg = sapper.spec.blastEnemyDamage || 85;
+      let chainKills = 0;
+      this.floatingTexts.push(new FloatingText(sapper.x, sapper.y - 65, 'KEG BLAST!', '#d96b1f', 1.2));
+      for (const other of this.enemies) {
+        if (other === sapper || other.state === 'dead') continue;
+        if (Math.hypot(other.x - sapper.x, other.y - sapper.y) <= radius) {
+          const killed = other.takeDamage(dmg, { knockbackX: 45, knockbackY: -240 });
+          if (killed) {
+            chainKills++;
+            this.onEnemyKilled(other, false);
+          }
+        }
+      }
+      if (chainKills >= 2) {
+        const bonusGold = chainKills * 10;
+        this.gold += bonusGold;
+        this.score += chainKills * 250;
+        this.floatingTexts.push(
+          new FloatingText(sapper.x, sapper.y - 92, `CHAIN BLAST x${chainKills}! +${bonusGold}g`, '#c98a1c', 1.25)
+        );
+      }
+    }
+
+    sapper.die(60, -240);
+  }
+
+  updateProjectiles(dt) {
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      p.update(dt, this.condition.wind || 0);
+
+      if (!p.stuck && p.alive) {
+        if (p.owner === 'enemy') {
+          // Check hit on castle wall
+          if (p.x <= CASTLE_X && p.y >= CASTLE_TOP_Y - 20) {
+            this.damageCastle(p.damage, p.kind === 'enemyBoulder');
+            this.spawnSparks(CASTLE_X, p.y, '#4a433a', p.kind === 'enemyBoulder' ? 14 : 5);
+            p.alive = false;
+          }
+        } else {
+          // Player or tower projectile hitting enemies
+          this.checkFriendlyProjectileHit(p);
+        }
+      }
+
+      if (p.explodedOnGround && (p.kind === 'boulder' || p.kind === 'fireBomb')) {
+        this.explodePlayerBoulder(p.x, GROUND_Y, p.damage, p.kind === 'fireBomb');
+      }
+
+      if (!p.alive) {
+        this.projectiles.splice(i, 1);
+      }
+    }
+  }
+
+  checkFriendlyProjectileHit(p) {
+    for (const e of this.enemies) {
+      if (e.state === 'dead' || p.hitIds.has(e.id)) continue;
+      // Prevent spawn-camping invisible enemies before they enter the battlefield
+      if (e.x > WORLD_W - 8) continue;
+
+      if (p.kind === 'boulder' || p.kind === 'fireBomb') {
+        const b = e.getBodyBounds();
+        if (p.x + p.radius >= b.left && p.x - p.radius <= b.right && p.y + p.radius >= b.top && p.y - p.radius <= b.bottom) {
+          this.explodePlayerBoulder(p.x, p.y, p.damage, p.kind === 'fireBomb');
+          p.alive = false;
+          return;
+        }
+        continue;
+      }
+
+      // Check sapper powder keg instant chain-explosion!
+      if (e.type === 'sapper' && !e.kegDetonated) {
+        const kx = e.x - 3;
+        const ky = e.y - 56;
+        if (Math.hypot(p.x - kx, p.y - ky) <= 16) {
+          p.alive = false;
+          if (p.owner === 'player') {
+            this.arrowsHit++;
+            this.addCombo();
+          }
+          this.detonateSapper(e, false);
+          this.onEnemyKilled(e, true, 'KEG SHOT!');
+          return;
+        }
+      }
+
+      // Check headshot first
+      const head = e.getHeadPos();
+      let isHeadshot = false;
+      let hit = false;
+
+      if (head && Math.hypot(p.x - head.x, p.y - head.y) <= head.r) {
+        isHeadshot = true;
+        hit = true;
+      } else {
+        const b = e.getBodyBounds();
+        if (p.x >= b.left && p.x <= b.right && p.y >= b.top && p.y <= b.bottom) {
+          hit = true;
+        }
+      }
+
+      if (!hit) continue;
+
+      // Shieldbearer frontal block (flat shots blocked; steep arcs, fire arrows & ballista bolts bypass/shatter!)
+      if (e.hasFrontShield() && !isHeadshot && p.kind !== 'ballistaBolt' && p.vy < 240 && p.x < e.x) {
+        const shieldDmg = Math.round(p.damage * (p.kind === 'fireArrow' ? 1.4 : 0.75));
+        e.shieldHp = Math.max(0, e.shieldHp - shieldDmg);
+        sound.playShieldBlock();
+        this.spawnSparks(e.x - 18, p.y, '#8b633c', 6);
+        this.floatingTexts.push(
+          new FloatingText(e.x - 16, e.y - 48, e.shieldHp === 0 ? 'SHIELD BROKEN!' : 'BLOCKED', '#7a4b25', 0.85)
+        );
+        p.alive = false;
+        return;
+      }
+
+      p.hitIds.add(e.id);
+      if (p.owner === 'player') {
+        this.arrowsHit++;
+        this.addCombo();
+      }
+
+      const isSiegeOrBoss = e.type === 'ram' || e.type === 'catapult' || e.type === 'warlord' || e.type === 'juggernaut';
+      const siegeMult =
+        p.kind === 'ballistaBolt' && isSiegeOrBoss
+          ? 1.5
+          : p.kind === 'fireArrow' && isSiegeOrBoss
+            ? 1.2
+            : 1.0;
+
+      // Armored units resist body arrow spam; headshots & Ballista bolts punch right through armor!
+      let armorMult = 1.0;
+      if (!isHeadshot && (p.kind === 'arrow' || p.kind === 'fireArrow') && e.spec.arrowResist) {
+        armorMult = 1 - e.spec.arrowResist;
+      }
+
+      const dmg = Math.max(1, Math.round(p.damage * (isHeadshot ? 2.2 : 1.0) * siegeMult * armorMult));
+      const killed = e.takeDamage(dmg, { isHeadshot, knockbackX: isHeadshot ? 14 : 6 });
+      if (p.kind === 'fireArrow') e.burnTimer = 2.4;
+
+      // Shooting a Sky Raider out of the air drops them for fall damage!
+      if (!killed && e.state === 'glide') {
+        e.state = 'flung';
+        e.vx = 40;
+        e.vy = -60;
+        e.vRot = 7;
+        e.peakAirY = e.y;
+      }
+
+      // Explosive fire-arrow splash (Overdraw shots or Lvl 7 Sovereign Longbow!)
+      if (p.kind === 'fireArrow' && p.explosive) {
+        this.spawnSparks(p.x, p.y, '#d96b1f', 10);
+        for (const other of this.enemies) {
+          if (other === e || other.state === 'dead' || other.x > WORLD_W - 8) continue;
+          if (Math.hypot(other.x - p.x, other.y - 26 - p.y) <= 58) {
+            other.burnTimer = 2.0;
+            const res = other.spec.splashResist ? 1 - other.spec.splashResist : 1.0;
+            const splashKill = other.takeDamage(Math.max(1, Math.round(dmg * 0.3 * res)), { knockbackX: 10 });
+            if (splashKill) this.onEnemyKilled(other, false);
+          }
+        }
+      }
+
+      sound.playArrowHit(isHeadshot);
+      this.spawnSparks(p.x, p.y, isHeadshot ? '#c2352b' : '#1e1b18', isHeadshot ? 11 : 5);
+
+      if (isHeadshot) {
+        this.headshots++;
+        this.floatingTexts.push(new FloatingText(e.x, e.y - e.spec.height - 14, `HEADSHOT! -${dmg}`, '#c2352b', 1.12));
+      } else if (p.owner === 'player') {
+        this.floatingTexts.push(new FloatingText(e.x, e.y - e.spec.height - 6, `-${dmg}`, '#1e1b18', 0.88));
+      }
+
+      if (killed) {
+        this.onEnemyKilled(e, isHeadshot);
+      }
+
+      if (p.pierce > 0) {
+        p.pierce--;
+      } else {
+        p.alive = false;
+        return;
+      }
+    }
+  }
+
+  explodePlayerBoulder(x, y, damage, isFireBomb = false) {
+    const radius = isFireBomb
+      ? Math.min(165, 85 + this.upgrades.mortar * 12)
+      : Math.min(175, ABILITY_BASE.catapult.radius + this.upgrades.abilities * 10);
+    sound.playExplosion(!isFireBomb);
+    this.triggerShake(isFireBomb ? 6 : 12, isFireBomb ? 0.2 : 0.35);
+    this.spawnSparks(x, y - 10, isFireBomb ? '#d96b1f' : '#4f4840', isFireBomb ? 18 : 20);
+    this.spawnSparks(x, y - 10, isFireBomb ? '#e9b23b' : '#1e1b18', 10);
+
+    for (const e of this.enemies) {
+      if (e.state === 'dead' || e.x > WORLD_W - 8) continue;
+      const dist = Math.hypot(e.x - x, e.y - y);
+      if (dist <= radius) {
+        const falloff = 1 - (dist / radius) * 0.4;
+        if (e.shieldHp > 0) e.shieldHp = 0; // Shatters shields!
+        if (isFireBomb) e.burnTimer = 3.0;
+        const killed = e.takeDamage(Math.round(damage * falloff), {
+          knockbackX: isFireBomb ? 28 : 55,
+          knockbackY: isFireBomb ? -140 : -260,
+        });
+        if (killed) this.onEnemyKilled(e, false);
+      }
+    }
+  }
+
+  addCombo() {
+    this.combo++;
+    this.comboTimer = 3.2;
+  }
+
+  getComboMultiplier() {
+    if (this.combo >= 12) return 3.0;
+    if (this.combo >= 7) return 2.0;
+    if (this.combo >= 3) return 1.5;
+    return 1.0;
+  }
+
+  onEnemyKilled(e, isHeadshot, customTag = null) {
+    this.kills++;
+    const mult = this.getComboMultiplier();
+    const condReward = this.condition.rewardMult || 1.0;
+    const treasuryMult = 1 + (this.upgrades.treasury || 0) * 0.12;
+    const goldGain = Math.round(e.gold * (isHeadshot ? 1.15 : 1.0) * (1 + (mult - 1) * 0.2) * condReward * treasuryMult);
+    const scoreGain = Math.round(e.score * mult * condReward);
+
+    this.gold += goldGain;
+    this.score += scoreGain;
+    sound.playCoin();
+
+    const label = customTag ? `${customTag} +${goldGain}g` : `+${goldGain}g`;
+    this.floatingTexts.push(new FloatingText(e.x, e.y - 28, label, '#9c670b', 0.92));
+  }
+
+  damageCastle(amount, heavy = false) {
+    if (this.phase !== 'playing') return;
+    const reduced = this.upgrades.aegis > 0 ? Math.max(1, Math.round(amount * 0.7)) : amount;
+    this.castleHp = Math.max(0, this.castleHp - reduced);
+    this.wallHitFlash = 1.0;
+    this.wallDamageCooldown = 3.0;
+    sound.playWallHit(heavy);
+    this.triggerShake(heavy ? 10 : 4, heavy ? 0.3 : 0.14);
+
+    // Iron Gate Spikes & Aegis Citadel Ward retaliatory damage against wall attackers
+    const spikeDmg = this.upgrades.gateSpikes > 0 ? 28 + (this.upgrades.gateSpikes - 1) * 32 : 0;
+    const aegisDmg = this.upgrades.aegis > 0 ? Math.round(42 * this.getVeteranMultiplier()) : 0;
+    const totalRetaliation = spikeDmg + aegisDmg;
+    if (totalRetaliation > 0) {
+      for (const e of this.enemies) {
+        if (e.state === 'dead') continue;
+        if (e.x <= CASTLE_X + 75) {
+          this.spawnSparks(e.x, e.y - 30, aegisDmg > 0 ? '#e9b23b' : '#4a433a', 4);
+          const killed = e.takeDamage(totalRetaliation, { knockbackX: 16 });
+          if (killed) this.onEnemyKilled(e, false);
+        }
+      }
+    }
+
+    if (this.castleHp <= 0) {
+      this.phase = 'defeat';
+      sound.playDefeat();
+      this.saveRecord();
+      this.callbacks.onGameEnd(false, this);
+    }
+  }
+
+  handleWaveCleared() {
+    const treasuryBonus = (this.upgrades.treasury || 0) * 40;
+    const bonus = 20 + this.wave * 7 + treasuryBonus;
+    this.gold += bonus;
+    this.score += 300 * this.wave;
+    this.saveRecord();
+
+    if (this.wave === CAMPAIGN_WAVES && !this.endlessMode) {
+      this.phase = 'victory';
+      sound.playVictory();
+      this.callbacks.onGameEnd(true, this);
+      return;
+    }
+
+    this.phase = 'intermission';
+    this.saveRun();
+    sound.playVictory();
+    this.callbacks.onWaveBanner(`WAVE ${this.wave} CLEARED!`, `+${bonus} Gold Treasury Bonus`);
+    this.callbacks.onWaveClear(this, bonus);
+  }
+
+  // --- Player Input Handlers ---
+  onPointerDown(worldPos, button = 0) {
+    if (this.phase !== 'playing' || this.paused) return;
+    this.pointerWorld = worldPos;
+
+    // Cancel or fire targeted ability
+    if (this.targetingAbility && button === 0) {
+      this.executeTargetedAbility(this.targetingAbility, worldPos.x);
+      this.targetingAbility = null;
+      return;
+    }
+
+    // Right-click OR Grab tool => attempt to grab stick figure
+    if (button === 2 || this.activeTool === 'grab') {
+      const target = this.findGrabbableAt(worldPos.x, worldPos.y);
+      if (target) {
+        this.grabbedEnemy = target;
+        target.state = 'grabbed';
+        target.vx = 0;
+        target.vy = 0;
+        this.grabSamples = [{ x: worldPos.x, y: worldPos.y, t: performance.now() }];
+        sound.playGrab();
+        return;
+      }
+      if (this.activeTool === 'grab') return;
+    }
+
+    // Otherwise draw the Longbow
+    if (button === 0) {
+      this.isDrawingBow = true;
+      this.bowPower = 0.36;
+      this.updateBowAim(worldPos);
+    }
+  }
+
+  onPointerMove(worldPos) {
+    this.pointerWorld = worldPos;
+    this.updateBowAim(worldPos);
+
+    if (this.grabbedEnemy) {
+      const e = this.grabbedEnemy;
+      e.x = Math.max(CASTLE_X + 18, Math.min(WORLD_W - 18, worldPos.x));
+      e.y = Math.max(40, Math.min(GROUND_Y, worldPos.y + 20));
+      const now = performance.now();
+      this.grabSamples.push({ x: e.x, y: e.y, t: now });
+      if (this.grabSamples.length > 6) this.grabSamples.shift();
+    } else if (this.activeTool === 'grab') {
+      this.hoveredEnemy = this.findGrabbableAt(worldPos.x, worldPos.y);
+    } else {
+      this.hoveredEnemy = null;
+    }
+  }
+
+  onPointerUp() {
+    if (this.grabbedEnemy) {
+      const e = this.grabbedEnemy;
+      this.grabbedEnemy = null;
+      const first = this.grabSamples[0];
+      const last = this.grabSamples[this.grabSamples.length - 1];
+      let vx = 0;
+      let vy = -120;
+      if (first && last && last.t > first.t) {
+        const dt = (last.t - first.t) / 1000;
+        vx = Math.max(-950, Math.min(950, ((last.x - first.x) / dt) * 0.72));
+        vy = Math.max(-1100, Math.min(400, ((last.y - first.y) / dt) * 0.78));
+      }
+      e.state = 'flung';
+      e.vx = vx;
+      e.vy = vy;
+      e.vRot = (vx >= 0 ? 1 : -1) * 8;
+      e.peakAirY = e.y;
+      return;
+    }
+
+    if (this.isDrawingBow) {
+      this.firePlayerBow();
+      this.isDrawingBow = false;
+      this.bowPower = 0.35;
+    }
+  }
+
+  updateBowAim(worldPos) {
+    const origin = this.getBowOrigin();
+    const rawDx = Math.max(8, worldPos.x - origin.x);
+    const dy = worldPos.y - origin.y;
+    const v = this.getBowSpeed();
+    const wind = this.condition?.wind || 0;
+
+    // Solve exact parabolic launch angle so the arrow passes through the cursor
+    // (with 2-pass wind compensation so Gale Headwind / Tailwind also auto-aim cleanly)
+    let dx = rawDx;
+    let angle = Math.atan2(dy, dx);
+
+    for (let iter = 0; iter < 3; iter++) {
+      const a = (GRAVITY * dx * dx) / (2 * v * v);
+      if (a < 1e-4) {
+        angle = Math.atan2(dy, dx);
+        break;
+      }
+      const disc = dx * dx - 4 * a * (a - dy);
+      const u = disc >= 0 ? (-dx + Math.sqrt(disc)) / (2 * a) : -dx / (2 * a);
+      angle = Math.atan(u);
+      if (wind === 0) break;
+      const cosA = Math.max(0.15, Math.cos(angle));
+      const t = rawDx / (v * cosA);
+      dx = Math.max(8, rawDx - 0.5 * wind * t * t);
+    }
+
+    // Allow aiming nearly straight down (1.46 rad ≈ 84°) to hit enemies hugging the gate or climbing
+    this.bowAimAngle = Math.max(-1.25, Math.min(1.46, angle));
+  }
+
+  firePlayerBow() {
+    const origin = this.getBowOrigin();
+    const { vx, vy } = this.getBowLaunchVelocity();
+    const isOverdraw = this.isOverdrawSweetSpot();
+    const powerMult = (0.65 + this.bowPower * 0.65) * (isOverdraw ? 1.35 : 1.0);
+    const baseDmg = 30 * (1 + this.upgrades.bowPower * 0.18) * this.getVeteranMultiplier();
+    const dmg = Math.round(baseDmg * powerMult);
+    const pierce = (this.upgrades.bowPower >= 6 ? 2 : this.upgrades.bowPower >= 3 ? 1 : 0) + (isOverdraw ? 1 : 0);
+    const shots = this.upgrades.bowPower >= 7 ? 4 : this.upgrades.bowPower >= 6 ? 3 : this.upgrades.bowPower >= 5 ? 2 : 1;
+    const isFire = isOverdraw || (this.bowPower >= 0.85 && this.upgrades.bowPower >= 4) || (this.bowPower >= 0.92 && this.upgrades.bowPower >= 2);
+    const isExplosive = isOverdraw || this.upgrades.bowPower >= 7;
+
+    if (isOverdraw) {
+      this.floatingTexts.push(new FloatingText(origin.x + 28, origin.y - 24, 'OVERDRAW!', '#d96b1f', 0.95));
+    }
+
+    for (let s = 0; s < shots; s++) {
+      const spread = shots === 1 ? 0 : (s - (shots - 1) * 0.5) * 0.048;
+      const cos = Math.cos(spread);
+      const sin = Math.sin(spread);
+      const proj = new Projectile({
+        x: origin.x + Math.cos(this.bowAimAngle) * 14,
+        y: origin.y + Math.sin(this.bowAimAngle) * 14,
+        vx: vx * cos - vy * sin,
+        vy: vx * sin + vy * cos,
+        damage: dmg,
+        owner: 'player',
+        kind: isFire ? 'fireArrow' : 'arrow',
+        pierce,
+      });
+      proj.explosive = isExplosive;
+      this.projectiles.push(proj);
+      this.arrowsFired++;
+    }
+    sound.playBowRelease(isOverdraw ? 1.0 : this.bowPower);
+  }
+
+  findGrabbableAt(wx, wy) {
+    let best = null;
+    let bestDist = 48;
+    for (const e of this.enemies) {
+      if (!e.canBeGrabbed) continue;
+      const cx = e.x;
+      const cy = e.y - e.spec.height * 0.5;
+      const d = Math.hypot(wx - cx, wy - cy);
+      if (d < bestDist) {
+        bestDist = d;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  activateAbility(key, instantAtCursor = false) {
+    if (this.phase !== 'playing' || this.paused) return;
+    if (this.cooldowns[key] > 0) return;
+
+    if (key === 'gateslam') {
+      const cfg = ABILITY_BASE.gateslam;
+      const dmgScale = (1 + this.upgrades.abilities * 0.25) * this.getVeteranMultiplier();
+      const range = cfg.range + Math.min(80, this.upgrades.abilities * 14);
+      const baseDmg = Math.round(cfg.damage * dmgScale);
+
+      this.cooldowns.gateslam = this.getAbilityCooldownMax('gateslam');
+      sound.playExplosion(true);
+      this.triggerShake(13, 0.35);
+      this.shockwaves.push({
+        x: CASTLE_X,
+        y: GROUND_Y - 56,
+        radius: 18,
+        maxRadius: range,
+        life: 0.42,
+        maxLife: 0.42,
+      });
+      this.spawnSparks(CASTLE_X + 18, GROUND_Y - 46, '#d96b1f', 18);
+      this.spawnSparks(CASTLE_X + 18, GROUND_Y - 46, '#221d18', 14);
+      this.floatingTexts.push(new FloatingText(CASTLE_X + 90, GROUND_Y - 105, 'GATE SLAM!', '#a93226', 1.25));
+
+      for (const e of this.enemies) {
+        if (e.state === 'dead') continue;
+        const dx = e.x - CASTLE_X;
+        if (dx > range) continue;
+
+        const falloff = Math.max(0.55, 1 - (Math.max(0, dx) / range) * 0.45);
+        if (e.shieldHp > 0) e.shieldHp = 0; // Shatters shields at the gate!
+        const dmg = Math.round(baseDmg * falloff);
+
+        // Knock climbers/raiders off the wall and hurl light/medium troops sky-high!
+        if (e.state === 'climb' || e.canBeGrabbed) {
+          e.state = 'flung';
+          e.vx = 260 + Math.random() * 160;
+          e.vy = -(340 + Math.random() * 140);
+          e.vRot = 8;
+          e.peakAirY = e.y;
+          e.x = Math.max(CASTLE_X + 24, e.x + 28);
+          const killed = e.takeDamage(dmg);
+          if (killed) this.onEnemyKilled(e, false);
+        } else {
+          // Heavy pushback even on Rams, Juggernauts, Lancers & Warlords!
+          const push = e.type === 'ram' || e.type === 'warlord' ? 95 : 155;
+          e.x = Math.min(WORLD_W - 40, e.x + push * falloff);
+          e.slowTimer = Math.max(e.slowTimer, 2.0);
+          const killed = e.takeDamage(dmg);
+          if (killed) this.onEnemyKilled(e, false);
+        }
+      }
+      return;
+    }
+
+    if (key === 'tar') {
+      const cfg = ABILITY_BASE.tar;
+      const dmgScale = (1 + this.upgrades.abilities * 0.25) * this.getVeteranMultiplier();
+      const brazierDuration = (this.upgrades.brazier || 0) * 2.5;
+      this.tarPools.push(
+        new TarPool(
+          CASTLE_X + 6,
+          185,
+          cfg.duration + this.upgrades.abilities * 1.0 + brazierDuration,
+          cfg.dps * dmgScale,
+          cfg.slow
+        )
+      );
+      this.cooldowns.tar = this.getAbilityCooldownMax('tar');
+      sound.playExplosion(false);
+      this.floatingTexts.push(new FloatingText(CASTLE_X + 95, GROUND_Y - 50, 'BOILING TAR!', '#d96b1f', 1.1));
+      return;
+    }
+
+    if (instantAtCursor && this.pointerWorld.x > CASTLE_X + 20) {
+      this.executeTargetedAbility(key, this.pointerWorld.x);
+      this.targetingAbility = null;
+    } else {
+      this.targetingAbility = this.targetingAbility === key ? null : key;
+    }
+  }
+
+  executeTargetedAbility(key, targetX) {
+    const tx = Math.max(CASTLE_X + 45, Math.min(WORLD_W - 25, targetX));
+    const dmgScale = (1 + this.upgrades.abilities * 0.25) * this.getVeteranMultiplier();
+
+    if (key === 'volley') {
+      const cfg = ABILITY_BASE.volley;
+      const count = cfg.arrows + this.upgrades.abilities * 2;
+      for (let i = 0; i < count; i++) {
+        const dropX = tx + (Math.random() - 0.5) * 195;
+        this.projectiles.push(
+          new Projectile({
+            x: dropX - 160 - Math.random() * 80,
+            y: -25 - Math.random() * 140,
+            vx: 240 + Math.random() * 60,
+            vy: 360 + Math.random() * 120,
+            damage: Math.round(cfg.damage * dmgScale),
+            owner: 'player',
+            kind: 'fireArrow',
+          })
+        );
+      }
+      this.cooldowns.volley = this.getAbilityCooldownMax('volley');
+      sound.playBowRelease(1.0);
+      this.floatingTexts.push(new FloatingText(tx, GROUND_Y - 120, 'FIRE VOLLEY!', '#d96b1f', 1.15));
+    } else if (key === 'catapult') {
+      const cfg = ABILITY_BASE.catapult;
+      const startX = CASTLE_X - 40;
+      const startY = CASTLE_TOP_Y - 30;
+      const t = 1.05;
+      const vx = (tx - startX) / t;
+      const vy = (GROUND_Y - startY - 0.5 * GRAVITY * t * t) / t;
+      this.projectiles.push(
+        new Projectile({
+          x: startX,
+          y: startY,
+          vx,
+          vy,
+          damage: Math.round(cfg.damage * dmgScale),
+          owner: 'player',
+          kind: 'boulder',
+          radius: 14,
+        })
+      );
+      this.cooldowns.catapult = this.getAbilityCooldownMax('catapult');
+      sound.playWallHit(true);
+      this.floatingTexts.push(new FloatingText(CASTLE_X + 20, CASTLE_TOP_Y - 50, 'LOOSE!', '#1e1b18', 1.1));
+    }
+  }
+
+  updateParticlesAndText(dt) {
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      const sw = this.shockwaves[i];
+      sw.life -= dt;
+      const progress = 1 - Math.max(0, sw.life / sw.maxLife);
+      sw.radius = 18 + (sw.maxRadius - 18) * (1 - Math.pow(1 - progress, 3));
+      if (sw.life <= 0) this.shockwaves.splice(i, 1);
+    }
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      this.particles[i].update(dt);
+      if (this.particles[i].life <= 0) this.particles.splice(i, 1);
+    }
+    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+      this.floatingTexts[i].update(dt);
+      if (this.floatingTexts[i].life <= 0) this.floatingTexts.splice(i, 1);
+    }
+  }
+
+  spawnSparks(x, y, color, count) {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const spd = 70 + Math.random() * 210;
+      this.particles.push(
+        new Particle({
+          x,
+          y,
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd - 90,
+          size: 2 + Math.random() * 3,
+          color,
+          life: 0.35 + Math.random() * 0.35,
+        })
+      );
+    }
+  }
+
+  triggerShake(intensity, duration) {
+    this.shakeIntensity = Math.max(this.shakeIntensity, intensity);
+    this.shakeTime = Math.max(this.shakeTime, duration);
+  }
+
+  saveRun() {
+    if (this.phase === 'title') return;
+    try {
+      const payload = {
+        difficulty: this.difficulty,
+        phase: this.phase === 'intermission' ? 'intermission' : 'playing',
+        wave: this.wave,
+        endlessMode: this.endlessMode,
+        castleMaxHp: this.castleMaxHp,
+        castleHp: Math.max(Math.round(this.castleMaxHp * 0.5), Math.ceil(this.castleHp)),
+        gold: this.gold,
+        score: this.score,
+        kills: this.kills,
+        headshots: this.headshots,
+        flings: this.flings,
+        arrowsFired: this.arrowsFired,
+        arrowsHit: this.arrowsHit,
+        upgrades: this.upgrades,
+        savedAt: Date.now(),
+      };
+      // If mid-wave (or defeat), save the pre-wave snapshot so resuming restarts that wave cleanly
+      if (this.phase !== 'intermission' && this.waveSnapshot) {
+        Object.assign(payload, {
+          wave: this.waveSnapshot.wave,
+          endlessMode: this.waveSnapshot.endlessMode,
+          castleMaxHp: this.waveSnapshot.castleMaxHp,
+          castleHp: this.waveSnapshot.castleHp,
+          gold: this.gold,
+          score: this.waveSnapshot.score,
+          kills: this.waveSnapshot.kills,
+          headshots: this.waveSnapshot.headshots,
+          flings: this.waveSnapshot.flings,
+          arrowsFired: this.waveSnapshot.arrowsFired,
+          arrowsHit: this.waveSnapshot.arrowsHit,
+          upgrades: this.upgrades,
+        });
+      }
+      localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota / private mode issues
+    }
+  }
+
+  loadSavedRun() {
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) return null;
+      const data = JSON.parse(raw);
+      if (!data || typeof data.wave !== 'number' || !data.upgrades) return null;
+      return data;
+    } catch {
+      return null;
+    }
+  }
+
+  clearSavedRun() {
+    try {
+      localStorage.removeItem(SAVE_KEY);
+    } catch {
+      // Ignore
+    }
+  }
+
+  resumeSavedRun() {
+    const data = this.loadSavedRun();
+    if (!data) return false;
+    this.reset(data.difficulty || 'standard', true);
+    this.endlessMode = Boolean(data.endlessMode);
+    this.castleMaxHp = data.castleMaxHp || this.castleMaxHp;
+    this.castleHp = Math.min(this.castleMaxHp, data.castleHp || this.castleMaxHp);
+    this.gold = data.gold ?? this.gold;
+    this.score = data.score ?? 0;
+    this.kills = data.kills ?? 0;
+    this.headshots = data.headshots ?? 0;
+    this.flings = data.flings ?? 0;
+    this.arrowsFired = data.arrowsFired ?? 0;
+    this.arrowsHit = data.arrowsHit ?? 0;
+    this.upgrades = { ...this.upgrades, ...data.upgrades };
+    this.pikemen = [];
+    this.syncPikemen();
+
+    if (data.phase === 'intermission') {
+      this.wave = data.wave;
+      this.phase = 'intermission';
+      this.callbacks.onWaveClear(this, 0);
+      this.callbacks.onHudUpdate(this);
+    } else {
+      this.startWave(data.wave);
+    }
+    return true;
+  }
+
+  saveRecord() {
+    try {
+      const prev = this.loadRecord();
+      const next = {
+        bestScore: Math.max(prev.bestScore, this.score),
+        bestWave: Math.max(prev.bestWave, this.wave),
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota / private mode issues
+    }
+  }
+
+  loadRecord() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return { bestScore: 0, bestWave: 0 };
+      const parsed = JSON.parse(raw);
+      return { bestScore: parsed.bestScore || 0, bestWave: parsed.bestWave || 0 };
+    } catch {
+      return { bestScore: 0, bestWave: 0 };
+    }
+  }
+}

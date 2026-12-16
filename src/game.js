@@ -244,6 +244,14 @@ export class Game {
     return true;
   }
 
+  isAbilityUnlocked(key) {
+    const cfg = ABILITY_BASE[key];
+    if (!cfg) return false;
+    if (this.unlimitedGold) return true;
+    const effectiveWave = this.phase === 'intermission' ? this.wave + 1 : this.wave;
+    return effectiveWave >= (cfg.unlockWave || 1);
+  }
+
   isUpgradeUnlocked(id) {
     const def = UPGRADE_DEFS.find((u) => u.id === id);
     if (!def) return false;
@@ -1744,6 +1752,7 @@ export class Game {
 
   activateAbility(key, instantAtCursor = false) {
     if (this.phase !== 'playing' || this.paused) return;
+    if (!this.isAbilityUnlocked(key)) return;
     if (this.cooldowns[key] > 0) return;
 
     if (key === 'gateslam') {

@@ -1,4 +1,4 @@
-import { CAMPAIGN_WAVES, formatCompact, UPGRADE_DEFS } from './constants.js';
+import { ABILITY_BASE, CAMPAIGN_WAVES, formatCompact, UPGRADE_DEFS } from './constants.js';
 import { sound } from './audio.js';
 import { createUpgradeArt } from './cardArt.js';
 import { Game } from './game.js';
@@ -181,7 +181,10 @@ let armoryAutoOpenTimer = null;
 function handleWaveClear(g, bonus) {
   btnNextWave.hidden = false;
   const nextWave = g.wave + 1;
-  const newlyUnlocked = UPGRADE_DEFS.filter((u) => (u.unlockWave || 1) === nextWave).map((u) => u.name);
+  const newlyUnlocked = [
+    ...Object.values(ABILITY_BASE).filter((a) => (a.unlockWave || 1) === nextWave).map((a) => a.name),
+    ...UPGRADE_DEFS.filter((u) => (u.unlockWave || 1) === nextWave).map((u) => u.name),
+  ];
   const unlockNote = newlyUnlocked.length > 0 ? ` New unlocks: ${newlyUnlocked.join(', ')}!` : '';
   armoryWaveSummary.textContent =
     bonus > 0
@@ -261,15 +264,23 @@ function syncHud(g) {
   canvas.classList.toggle('grabbing', Boolean(g.grabbedEnemy));
   canvas.classList.toggle('tool-target', Boolean(g.targetingAbility));
 
-  // Abilities cooldowns
+  // Abilities cooldowns & wave locks
   for (const key of ['volley', 'tar', 'catapult', 'gateslam']) {
+    const unlocked = g.isAbilityUnlocked(key);
     const cd = g.cooldowns[key];
     const maxCd = g.getAbilityCooldownMax(key);
-    const ratio = maxCd > 0 ? Math.min(1, cd / maxCd) : 0;
-    abilityBtns[key].disabled = cd > 0 || g.phase !== 'playing';
-    abilityBtns[key].classList.toggle('targeting', g.targetingAbility === key);
+    const ratio = !unlocked ? 1 : maxCd > 0 ? Math.min(1, cd / maxCd) : 0;
+    abilityBtns[key].disabled = !unlocked || cd > 0 || g.phase !== 'playing';
+    abilityBtns[key].classList.toggle('targeting', unlocked && g.targetingAbility === key);
     cdOverlays[key].style.transform = `scaleY(${ratio})`;
-    cdTexts[key].textContent = cd > 0 ? `${Math.ceil(cd)}s` : '';
+    if (!unlocked) {
+      const w = ABILITY_BASE[key].unlockWave;
+      cdTexts[key].textContent = `W${w}`;
+      abilityBtns[key].title = `${ABILITY_BASE[key].name} — Unlocks at Wave ${w}`;
+    } else {
+      cdTexts[key].textContent = cd > 0 ? `${Math.ceil(cd)}s` : '';
+      abilityBtns[key].title = ABILITY_BASE[key].name;
+    }
   }
 
   armoryDot.hidden = !g.canAffordAnyUpgrade();

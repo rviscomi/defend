@@ -274,6 +274,7 @@ export const UPGRADE_DEFS = [
   {
     id: 'sharpshooter',
     name: "Sharpshooter's Eye",
+    unlockWave: 2,
     maxLevel: 99,
     isRepeatable: true,
     baseCost: 115,
@@ -299,6 +300,7 @@ export const UPGRADE_DEFS = [
   {
     id: 'moat',
     name: 'Spiked Moat',
+    unlockWave: 4,
     maxLevel: 99,
     isRepeatable: true,
     baseCost: 110,
@@ -314,6 +316,7 @@ export const UPGRADE_DEFS = [
   {
     id: 'gateSpikes',
     name: 'Iron Gate Spikes',
+    unlockWave: 2,
     maxLevel: 99,
     isRepeatable: true,
     baseCost: 95,
@@ -328,6 +331,7 @@ export const UPGRADE_DEFS = [
   {
     id: 'brazier',
     name: 'Flaming Braziers',
+    unlockWave: 4,
     maxLevel: 99,
     isRepeatable: true,
     baseCost: 145,
@@ -344,6 +348,7 @@ export const UPGRADE_DEFS = [
   {
     id: 'belltower',
     name: 'Dread Belltower',
+    unlockWave: 6,
     maxLevel: 99,
     isRepeatable: true,
     baseCost: 150,
@@ -406,6 +411,7 @@ export const UPGRADE_DEFS = [
   {
     id: 'abilities',
     name: 'Siege Craft',
+    unlockWave: 3,
     maxLevel: 99,
     isRepeatable: true,
     baseCost: 105,
@@ -420,6 +426,7 @@ export const UPGRADE_DEFS = [
   {
     id: 'ballista',
     name: 'Castle Ballista',
+    unlockWave: 5,
     maxLevel: 99,
     isRepeatable: true,
     baseCost: 135,
@@ -432,6 +439,7 @@ export const UPGRADE_DEFS = [
   {
     id: 'mortar',
     name: 'Greek Fire Mortar',
+    unlockWave: 6,
     maxLevel: 99,
     isRepeatable: true,
     baseCost: 155,
@@ -444,6 +452,7 @@ export const UPGRADE_DEFS = [
   {
     id: 'masons',
     name: 'Royal Masons',
+    unlockWave: 2,
     maxLevel: 99,
     isRepeatable: true,
     baseCost: 85,
@@ -459,6 +468,7 @@ export const UPGRADE_DEFS = [
   {
     id: 'veteran',
     name: 'Veteran Mastery',
+    unlockWave: 8,
     maxLevel: 99,
     baseCost: 180,
     costScale: 1.65,
@@ -469,6 +479,7 @@ export const UPGRADE_DEFS = [
   {
     id: 'warhorn',
     name: 'Warhorn Surge',
+    unlockWave: 5,
     maxLevel: 99,
     baseCost: 90,
     costScale: 1.0,
@@ -487,6 +498,7 @@ export const UPGRADE_DEFS = [
   {
     id: 'sunfire',
     name: 'Sunfire Obelisk',
+    unlockWave: 8,
     maxLevel: 99,
     isRepeatable: true,
     baseCost: 1200,
@@ -504,6 +516,7 @@ export const UPGRADE_DEFS = [
   {
     id: 'aegis',
     name: 'Aegis Citadel Ward',
+    unlockWave: 8,
     maxLevel: 99,
     isRepeatable: true,
     baseCost: 1600,
@@ -523,6 +536,7 @@ export const UPGRADE_DEFS = [
   {
     id: 'cataclysm',
     name: 'Rain of Ruin',
+    unlockWave: 10,
     maxLevel: 99,
     baseCost: 750,
     costScale: 1.0,

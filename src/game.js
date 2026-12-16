@@ -244,8 +244,19 @@ export class Game {
     return true;
   }
 
+  isUpgradeUnlocked(id) {
+    const def = UPGRADE_DEFS.find((u) => u.id === id);
+    if (!def) return false;
+    if (this.unlimitedGold) return true;
+    if ((this.upgrades[id] || 0) > 0) return true;
+    // During intermission after Wave X, items for Wave X+1 unlock so you can prep for the upcoming wave!
+    const effectiveWave = this.phase === 'intermission' ? this.wave + 1 : this.wave;
+    return effectiveWave >= (def.unlockWave || 1);
+  }
+
   canAffordAnyUpgrade() {
     for (const def of UPGRADE_DEFS) {
+      if (!this.isUpgradeUnlocked(def.id)) continue;
       if (def.id === 'repair' && this.castleHp >= this.castleMaxHp) continue;
       const lvl = this.upgrades[def.id] || 0;
       if (!def.isConsumable && !def.isRepeatable && lvl >= def.maxLevel) continue;
@@ -257,6 +268,7 @@ export class Game {
   buyUpgrade(id) {
     const def = UPGRADE_DEFS.find((u) => u.id === id);
     if (!def) return false;
+    if (!this.isUpgradeUnlocked(id)) return false;
     const lvl = this.upgrades[id] || 0;
     if (!def.isConsumable && !def.isRepeatable && lvl >= def.maxLevel) return false;
     if (id === 'repair' && this.castleHp >= this.castleMaxHp) return false;

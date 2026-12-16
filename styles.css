@@ -869,6 +869,21 @@ dialog::backdrop {
   border-color: var(--gold);
 }
 
+.upgrade-card.locked {
+  opacity: 0.66;
+  background: var(--paper-deep);
+}
+
+.upgrade-card.locked .upgrade-art-canvas {
+  filter: grayscale(0.75) contrast(0.9);
+}
+
+.upgrade-card.locked .upgrade-lvl {
+  background: var(--ink);
+  color: var(--paper-elevated);
+  border-color: var(--ink);
+}
+
 .upgrade-art-wrap {
   position: relative;
   flex-shrink: 0;

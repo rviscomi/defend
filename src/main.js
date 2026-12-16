@@ -180,10 +180,13 @@ let armoryAutoOpenTimer = null;
 
 function handleWaveClear(g, bonus) {
   btnNextWave.hidden = false;
+  const nextWave = g.wave + 1;
+  const newlyUnlocked = UPGRADE_DEFS.filter((u) => (u.unlockWave || 1) === nextWave).map((u) => u.name);
+  const unlockNote = newlyUnlocked.length > 0 ? ` New unlocks: ${newlyUnlocked.join(', ')}!` : '';
   armoryWaveSummary.textContent =
     bonus > 0
-      ? `Wave ${g.wave} cleared (+${formatCompact(bonus)}g bonus)! Upgrade your keep before Wave ${g.wave + 1}.`
-      : `Resumed after Wave ${g.wave}! Upgrade your keep before Wave ${g.wave + 1}.`;
+      ? `Wave ${g.wave} cleared (+${formatCompact(bonus)}g bonus)!${unlockNote}`
+      : `Resumed after Wave ${g.wave}! Upgrade your keep before Wave ${nextWave}.`;
   clearTimeout(armoryAutoOpenTimer);
   armoryAutoOpenTimer = setTimeout(() => {
     if (game.phase === 'intermission' && !armoryDialog.open && !helpDialog.open && !endDialog.open) {
@@ -285,20 +288,29 @@ function renderArmory() {
   armoryGold.textContent = game.unlimitedGold ? '∞' : formatCompact(game.gold);
   btnArmoryNext.hidden = game.phase !== 'intermission';
 
-  const visibleDefs =
+  const filteredDefs =
     activeArmoryTab === 'all'
       ? UPGRADE_DEFS
       : UPGRADE_DEFS.filter((def) => ARMORY_CATEGORIES[activeArmoryTab]?.has(def.id));
 
+  // Show unlocked items first, then upcoming locked teasers ordered by unlock wave
+  const visibleDefs = filteredDefs.toSorted((a, b) => {
+    const ua = game.isUpgradeUnlocked(a.id) ? 0 : 1;
+    const ub = game.isUpgradeUnlocked(b.id) ? 0 : 1;
+    if (ua !== ub) return ua - ub;
+    return (a.unlockWave || 1) - (b.unlockWave || 1);
+  });
+
   const cards = visibleDefs.map((def) => {
     const lvl = game.upgrades[def.id] || 0;
+    const unlocked = game.isUpgradeUnlocked(def.id);
     const maxed = !def.isConsumable && !def.isRepeatable && lvl >= def.maxLevel;
     const cost = game.getUpgradeCost(def.id);
     const fullHp = def.id === 'repair' && game.castleHp >= game.castleMaxHp;
-    const canBuy = !maxed && !fullHp && (game.unlimitedGold || game.gold >= cost);
+    const canBuy = unlocked && !maxed && !fullHp && (game.unlimitedGold || game.gold >= cost);
 
     const card = document.createElement('div');
-    card.className = def.isLegendary ? 'upgrade-card legendary' : 'upgrade-card';
+    card.className = `upgrade-card${def.isLegendary ? ' legendary' : ''}${unlocked ? '' : ' locked'}`;
 
     const artWrap = document.createElement('div');
     artWrap.className = 'upgrade-art-wrap';
@@ -306,11 +318,13 @@ function renderArmory() {
 
     const lvlEl = document.createElement('span');
     lvlEl.className = 'upgrade-lvl';
-    lvlEl.textContent = def.isConsumable
-      ? 'Instant'
-      : def.isRepeatable
-        ? `Rank ${lvl}`
-        : `Lvl ${lvl}/${def.maxLevel}`;
+    lvlEl.textContent = !unlocked
+      ? `Wave ${def.unlockWave}`
+      : def.isConsumable
+        ? 'Instant'
+        : def.isRepeatable
+          ? `Rank ${lvl}`
+          : `Lvl ${lvl}/${def.maxLevel}`;
     artWrap.append(lvlEl);
 
     const content = document.createElement('div');
@@ -333,10 +347,18 @@ function renderArmory() {
     buyBtn.disabled = !canBuy;
 
     const actionSpan = document.createElement('span');
-    actionSpan.textContent = maxed ? 'Maxed' : fullHp ? 'Wall Full' : def.isConsumable ? 'Use' : 'Upgrade';
+    actionSpan.textContent = !unlocked
+      ? `Unlocks at Wave ${def.unlockWave}`
+      : maxed
+        ? 'Maxed'
+        : fullHp
+          ? 'Wall Full'
+          : def.isConsumable
+            ? 'Use'
+            : 'Upgrade';
     buyBtn.append(actionSpan);
 
-    if (!maxed && !fullHp) {
+    if (unlocked && !maxed && !fullHp) {
       const priceSpan = document.createElement('span');
       priceSpan.className = 'price';
       priceSpan.textContent = `${formatCompact(cost)}g`;

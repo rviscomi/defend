@@ -615,7 +615,10 @@ export class Game {
     const lvl = this.upgrades.mortar;
     if (lvl <= 0 || this.phase !== 'playing') return;
 
-    const liveEnemies = this.enemies.filter((e) => e.state !== 'dead' && e.x < WORLD_W - 20);
+    // Only target grounded enemies so Mortar never wastes bombs on airborne Sky Raiders
+    const liveEnemies = this.enemies.filter(
+      (e) => e.state !== 'dead' && e.state !== 'glide' && e.state !== 'flung' && e.state !== 'grabbed' && e.x < WORLD_W - 20
+    );
     if (liveEnemies.length === 0) return;
 
     this.mortarTimer -= dt * this.getDefenderHaste();
@@ -1160,6 +1163,8 @@ export class Game {
       if (e.x > WORLD_W - 8) continue;
 
       if (p.kind === 'boulder' || p.kind === 'fireBomb') {
+        // Pass through airborne Sky Raiders / flung enemies so heavy ordnance always detonates on the ground horde
+        if (e.state === 'glide' || e.state === 'flung' || e.state === 'grabbed') continue;
         const b = e.getBodyBounds();
         if (p.x + p.radius >= b.left && p.x - p.radius <= b.right && p.y + p.radius >= b.top && p.y - p.radius <= b.bottom) {
           this.explodePlayerBoulder(p.x, p.y, p.damage, p.kind === 'fireBomb');

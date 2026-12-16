@@ -729,10 +729,11 @@ dialog::backdrop {
   flex-shrink: 0;
   display: flex;
   flex-wrap: nowrap;
-  gap: 4px;
+  gap: 6px;
   overflow-x: auto;
   scrollbar-width: none;
   scroll-snap-type: inline proximity;
+  padding: 2px 2px 0;
   border-bottom: 1px solid var(--hairline);
 }
 
@@ -744,25 +745,30 @@ dialog::backdrop {
   position: relative;
   flex: none;
   scroll-snap-align: start;
-  padding: 7px 13px 9px;
+  padding: 8px 14px 10px;
   background: transparent;
   border: 0;
   border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-  font-size: 0.84rem;
+  font-size: 0.86rem;
   font-weight: 600;
-  color: var(--ink-soft);
+  color: var(--ink-muted);
   white-space: nowrap;
   transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .armory-tab:hover {
-  background: var(--paper-deep);
+  background: rgba(34, 29, 24, 0.05);
   color: var(--ink);
+}
+
+.armory-tab:focus-visible {
+  outline: 2px solid var(--cobalt);
+  outline-offset: -2px;
 }
 
 .armory-tab[aria-selected="true"] {
   color: var(--ink);
-  background: var(--paper);
+  background: transparent;
 }
 
 .armory-tab[aria-selected="true"]::after {

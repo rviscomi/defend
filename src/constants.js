@@ -418,14 +418,21 @@ export const UPGRADE_DEFS = [
   {
     id: 'aegis',
     name: 'Aegis Citadel Ward',
-    maxLevel: 1,
+    maxLevel: 99,
+    isRepeatable: true,
     baseCost: 1600,
-    costScale: 1.0,
+    costScale: 2.15,
     isLegendary: true,
-    desc: (lvl) =>
-      lvl >= 1
-        ? 'ACTIVE: -30% damage taken & retaliatory lightning shocks wall attackers.'
-        : 'Legendary Relic: +400 Max Wall HP, -30% all damage taken, and shocks enemies hitting your wall.',
+    desc: (lvl) => {
+      const dr = (l) => (l <= 0 ? 0 : Math.round((1 - Math.max(0.25, 0.7 * Math.pow(0.85, l - 1))) * 100));
+      if (lvl === 0) {
+        return 'Legendary Relic: -30% all dmg taken, ×1.15 Max Wall HP (+350), and shocks wall attackers with lightning.';
+      }
+      const curDr = dr(lvl);
+      const nextDr = dr(lvl + 1);
+      const shock = Math.round(55 * Math.pow(1.28, lvl - 1));
+      return `Active: -${curDr}% dmg taken, ×${Math.pow(1.15, lvl).toFixed(2)} HP, ${shock} base shock. Next: -${nextDr}% dmg, ×1.15 HP, ×1.28 shock!`;
+    },
   },
   {
     id: 'cataclysm',

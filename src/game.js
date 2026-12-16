@@ -147,9 +147,16 @@ export class Game {
 
   computeCastleMaxHp() {
     const base = this.isHardcore ? 440 : 500;
-    const fort = Math.round(base * Math.pow(1.18, this.upgrades.wallFortify || 0));
-    const aegisBonus = (this.upgrades.aegis || 0) > 0 ? 400 : 0;
-    return fort + aegisBonus;
+    const fort = Math.pow(1.18, this.upgrades.wallFortify || 0);
+    const aegisLvl = this.upgrades.aegis || 0;
+    const aegisMult = Math.pow(1.15, aegisLvl);
+    const aegisFlat = aegisLvl > 0 ? 350 : 0;
+    return Math.round(base * fort * aegisMult) + aegisFlat;
+  }
+
+  getAegisDamageMult() {
+    const lvl = this.upgrades.aegis || 0;
+    return lvl <= 0 ? 1.0 : Math.max(0.25, 0.7 * Math.pow(0.85, lvl - 1));
   }
 
   getDefenderHaste() {
@@ -1323,7 +1330,7 @@ export class Game {
 
   damageCastle(amount, heavy = false) {
     if (this.phase !== 'playing') return;
-    const reduced = this.upgrades.aegis > 0 ? Math.max(1, Math.round(amount * 0.7)) : amount;
+    const reduced = Math.max(1, Math.round(amount * this.getAegisDamageMult()));
     this.castleHp = Math.max(0, this.castleHp - reduced);
     this.wallHitFlash = 1.0;
     this.wallDamageCooldown = 3.0;
@@ -1335,7 +1342,10 @@ export class Game {
       this.upgrades.gateSpikes > 0
         ? Math.round(32 * Math.pow(1.28, this.upgrades.gateSpikes - 1) * this.getVeteranMultiplier())
         : 0;
-    const aegisDmg = this.upgrades.aegis > 0 ? Math.round(42 * this.getVeteranMultiplier()) : 0;
+    const aegisDmg =
+      this.upgrades.aegis > 0
+        ? Math.round(55 * Math.pow(1.28, this.upgrades.aegis - 1) * this.getVeteranMultiplier())
+        : 0;
     const totalRetaliation = spikeDmg + aegisDmg;
     if (totalRetaliation > 0) {
       for (const e of this.enemies) {

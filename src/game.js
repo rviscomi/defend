@@ -1298,9 +1298,9 @@ export class Game {
             ? 1.2
             : 1.0;
 
-      // Armored units resist body arrow spam; headshots & Ballista bolts punch right through armor!
+      // Armored units resist body arrow spam; headshots, Ballista, and armor-shattered foes bypass it!
       let armorMult = 1.0;
-      if (!isHeadshot && (p.kind === 'arrow' || p.kind === 'fireArrow') && e.spec.arrowResist) {
+      if (!isHeadshot && !e.armorBroken && (p.kind === 'arrow' || p.kind === 'fireArrow') && e.spec.arrowResist) {
         armorMult = 1 - e.spec.arrowResist;
       }
 
@@ -1358,22 +1358,33 @@ export class Game {
   explodePlayerBoulder(x, y, damage, isFireBomb = false) {
     const radius = isFireBomb
       ? Math.min(165, 85 + this.upgrades.mortar * 12)
-      : Math.min(175, ABILITY_BASE.catapult.radius + this.upgrades.abilities * 10);
+      : Math.min(220, ABILITY_BASE.catapult.radius + this.upgrades.abilities * 12);
     sound.playExplosion(!isFireBomb);
-    this.triggerShake(isFireBomb ? 6 : 12, isFireBomb ? 0.2 : 0.35);
-    this.spawnSparks(x, y - 10, isFireBomb ? '#d96b1f' : '#4f4840', isFireBomb ? 18 : 20);
-    this.spawnSparks(x, y - 10, isFireBomb ? '#e9b23b' : '#1e1b18', 10);
+    this.triggerShake(isFireBomb ? 6 : 14, isFireBomb ? 0.2 : 0.38);
+    this.spawnSparks(x, y - 10, isFireBomb ? '#d96b1f' : '#4f4840', isFireBomb ? 18 : 26);
+    this.spawnSparks(x, y - 10, isFireBomb ? '#e9b23b' : '#1e1b18', 12);
 
     for (const e of this.enemies) {
       if (e.state === 'dead' || e.x > WORLD_W - 8) continue;
       const dist = Math.hypot(e.x - x, e.y - y);
       if (dist <= radius) {
-        const falloff = 1 - (dist / radius) * 0.4;
+        const falloff = 1 - (dist / radius) * 0.35;
         if (e.shieldHp > 0) e.shieldHp = 0; // Shatters shields!
-        if (isFireBomb) e.burnTimer = 3.0;
-        const killed = e.takeDamage(Math.round(damage * falloff), {
-          knockbackX: isFireBomb ? 28 : 55,
-          knockbackY: isFireBomb ? -140 : -260,
+        if (isFireBomb) {
+          e.burnTimer = 3.0;
+        } else {
+          // Catapult boulders permanently shatter enemy armor & stun/slow for 3.5s!
+          if (!e.armorBroken && (e.spec.arrowResist || e.spec.splashResist)) {
+            e.armorBroken = true;
+            this.floatingTexts.push(new FloatingText(e.x, e.y - e.spec.height - 16, 'ARMOR SHATTERED!', '#a93226', 0.95));
+          }
+          e.slowTimer = Math.max(e.slowTimer, 3.5);
+        }
+        const isHeavy = e.type === 'ram' || e.type === 'catapult' || e.type === 'warlord' || e.type === 'juggernaut';
+        const heavyBonus = !isFireBomb && isHeavy ? 2.5 : 1.0;
+        const killed = e.takeDamage(Math.round(damage * falloff * heavyBonus), {
+          knockbackX: isFireBomb ? 28 : 80,
+          knockbackY: isFireBomb ? -140 : -310,
         });
         if (killed) this.onEnemyKilled(e, false);
       }
@@ -1748,24 +1759,31 @@ export class Game {
       const cfg = ABILITY_BASE.catapult;
       const startX = CASTLE_X - 40;
       const startY = CASTLE_TOP_Y - 30;
-      const t = 1.05;
-      const vx = (tx - startX) / t;
-      const vy = (GROUND_Y - startY - 0.5 * GRAVITY * t * t) / t;
-      this.projectiles.push(
-        new Projectile({
-          x: startX,
-          y: startY,
-          vx,
-          vy,
-          damage: Math.round(cfg.damage * dmgScale),
-          owner: 'player',
-          kind: 'boulder',
-          radius: 14,
-        })
-      );
+      // Scale up to a 4-boulder barrage as Siege Craft ranks up!
+      const boulders = Math.min(4, 1 + Math.floor(this.upgrades.abilities / 4));
+      for (let i = 0; i < boulders; i++) {
+        const offset = boulders === 1 ? 0 : (i - (boulders - 1) * 0.5) * 62;
+        const bx = Math.max(CASTLE_X + 45, Math.min(WORLD_W - 25, tx + offset));
+        const t = 0.92 + i * 0.1;
+        const vx = (bx - startX) / t;
+        const vy = (GROUND_Y - startY - 0.5 * GRAVITY * t * t) / t;
+        this.projectiles.push(
+          new Projectile({
+            x: startX,
+            y: startY,
+            vx,
+            vy,
+            damage: Math.round(cfg.damage * dmgScale),
+            owner: 'player',
+            kind: 'boulder',
+            radius: 15,
+          })
+        );
+      }
       this.cooldowns.catapult = this.getAbilityCooldownMax('catapult');
       sound.playWallHit(true);
-      this.floatingTexts.push(new FloatingText(CASTLE_X + 20, CASTLE_TOP_Y - 50, 'LOOSE!', '#1e1b18', 1.1));
+      const callout = boulders > 1 ? `SIEGE BARRAGE ×${boulders}!` : 'LOOSE!';
+      this.floatingTexts.push(new FloatingText(CASTLE_X + 30, CASTLE_TOP_Y - 50, callout, '#1e1b18', 1.15));
     }
   }
 

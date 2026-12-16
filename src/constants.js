@@ -524,6 +524,6 @@ export const SIEGE_CONDITIONS = {
 export const ABILITY_BASE = {
   volley: { cooldown: 14, arrows: 11, damage: 34 },
   tar: { cooldown: 16, duration: 7.5, dps: 28, slow: 0.45 },
-  catapult: { cooldown: 18, damage: 125, radius: 95 },
+  catapult: { cooldown: 16, damage: 340, radius: 120 },
   gateslam: { cooldown: 15, damage: 110, range: 265 },
 };

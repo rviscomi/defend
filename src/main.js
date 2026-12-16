@@ -359,7 +359,7 @@ function renderArmory() {
 
     const actionSpan = document.createElement('span');
     actionSpan.textContent = !unlocked
-      ? `Unlocks at Wave ${def.unlockWave}`
+      ? `Unlocks Wave ${def.unlockWave}`
       : maxed
         ? 'Maxed'
         : fullHp
@@ -369,7 +369,7 @@ function renderArmory() {
             : 'Upgrade';
     buyBtn.append(actionSpan);
 
-    if (unlocked && !maxed && !fullHp) {
+    if (!unlocked || (!maxed && !fullHp)) {
       const priceSpan = document.createElement('span');
       priceSpan.className = 'price';
       priceSpan.textContent = `${formatCompact(cost)}g`;

@@ -35,6 +35,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 ::selection {
   background: rgba(166, 111, 20, 0.22);
   color: var(--ink);

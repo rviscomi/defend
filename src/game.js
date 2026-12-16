@@ -814,9 +814,9 @@ export class Game {
       if (p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - dt);
       if (p.swingAnim > 0) p.swingAnim = Math.max(0, p.swingAnim - dt * 3.5);
       if (p.attackTimer > 0) p.attackTimer -= dt;
-      // Giant Royal Champions regenerate 2% Max HP/sec
+      // Giant Royal Champions regenerate 4% Max HP/sec
       if (p.isChampion && p.hp < p.maxHp) {
-        p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.02 * dt);
+        p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.04 * dt);
       }
 
       // Find nearest grounded enemy in front of castle
@@ -1034,16 +1034,18 @@ export class Game {
         if (e.attackTimer <= 0) {
           e.attackTimer = e.attackRate;
           e.swingAnim = 1;
-          // Champion has 65% heavy plate mitigation; regular pikemen have 35% shield armor
+          // Champion has 65% heavy plate mitigation + 12% Max HP per-hit cap (never 2-shot in deep Endless!)
           const dmgMult = blockingPikeman.isChampion ? 0.35 : 0.65;
-          const taken = Math.max(1, Math.round(e.damage * dmgMult));
+          const rawTaken = Math.max(1, Math.round(e.damage * dmgMult));
+          const hitCap = Math.max(1, Math.round(blockingPikeman.maxHp * (blockingPikeman.isChampion ? 0.12 : 0.28)));
+          const taken = Math.min(rawTaken, hitCap);
           blockingPikeman.hp -= taken;
           blockingPikeman.hitFlash = 0.16;
           if (blockingPikeman.hp <= 0) {
             blockingPikeman.alive = false;
             blockingPikeman.respawnTimer = blockingPikeman.isChampion
-              ? Math.max(7, 13 - this.upgrades.barracks * 0.4)
-              : Math.max(4, 8.5 - this.upgrades.barracks * 0.45);
+              ? Math.max(4, 7.5 - this.upgrades.barracks * 0.25)
+              : Math.max(3.5, 7.5 - this.upgrades.barracks * 0.35);
             this.spawnSparks(blockingPikeman.x, blockingPikeman.y - 24, blockingPikeman.isChampion ? '#e9b23b' : '#28568a', 12);
           }
         }

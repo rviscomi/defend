@@ -142,7 +142,14 @@ export class Game {
   }
 
   getVeteranMultiplier() {
-    return Math.pow(1.1, this.upgrades.veteran || 0);
+    return Math.pow(1.14, this.upgrades.veteran || 0);
+  }
+
+  computeCastleMaxHp() {
+    const base = this.isHardcore ? 440 : 500;
+    const fort = Math.round(base * Math.pow(1.18, this.upgrades.wallFortify || 0));
+    const aegisBonus = (this.upgrades.aegis || 0) > 0 ? 400 : 0;
+    return fort + aegisBonus;
   }
 
   getDefenderHaste() {
@@ -180,11 +187,8 @@ export class Game {
     this.upgrades[id] = lvl - 1;
     this.gold += refund;
 
-    if (id === 'wallFortify') {
-      this.castleMaxHp = Math.max(100, this.castleMaxHp - 150);
-      this.castleHp = Math.min(this.castleHp, this.castleMaxHp);
-    } else if (id === 'aegis') {
-      this.castleMaxHp = Math.max(100, this.castleMaxHp - 400);
+    if (id === 'wallFortify' || id === 'aegis') {
+      this.castleMaxHp = this.computeCastleMaxHp();
       this.castleHp = Math.min(this.castleHp, this.castleMaxHp);
     } else if (id === 'barracks' || id === 'veteran') {
       this.syncPikemen();
@@ -222,10 +226,13 @@ export class Game {
     }
 
     if (id === 'wallFortify') {
-      this.castleMaxHp += 150;
-      this.castleHp = Math.min(this.castleMaxHp, this.castleHp + 120);
+      const prevMax = this.castleMaxHp;
+      this.castleMaxHp = this.computeCastleMaxHp();
+      const gain = Math.max(120, this.castleMaxHp - prevMax);
+      this.castleHp = Math.min(this.castleMaxHp, this.castleHp + gain);
     } else if (id === 'repair') {
-      this.castleHp = Math.min(this.castleMaxHp, this.castleHp + 120);
+      const heal = Math.max(140, Math.round(this.castleMaxHp * 0.25));
+      this.castleHp = Math.min(this.castleMaxHp, this.castleHp + heal);
     } else if (id === 'warhorn') {
       this.cooldowns.volley = 0;
       this.cooldowns.tar = 0;
@@ -235,8 +242,9 @@ export class Game {
       sound.playWaveHorn();
       this.floatingTexts.push(new FloatingText(CASTLE_X + 20, CASTLE_TOP_Y - 50, 'WARHORN SURGE!', '#c98a1c', 1.25));
     } else if (id === 'aegis') {
-      this.castleMaxHp += 400;
-      this.castleHp = Math.min(this.castleMaxHp, this.castleHp + 400);
+      const prevMax = this.castleMaxHp;
+      this.castleMaxHp = this.computeCastleMaxHp();
+      this.castleHp = Math.min(this.castleMaxHp, this.castleHp + Math.max(400, this.castleMaxHp - prevMax));
       sound.playVictory();
       this.floatingTexts.push(new FloatingText(CASTLE_X + 10, CASTLE_TOP_Y - 60, 'AEGIS WARD FORGED!', '#28568a', 1.3));
     } else if (id === 'cataclysm') {
@@ -255,6 +263,7 @@ export class Game {
     const desired = Math.min(4, this.upgrades.barracks);
     const vet = this.getVeteranMultiplier();
     const extraRanks = Math.max(0, this.upgrades.barracks - 4);
+    const eliteMult = Math.pow(1.24, extraRanks);
     while (this.pikemen.length < desired) {
       this.pikemen.push(new Pikeman(this.pikemen.length));
     }
@@ -262,9 +271,9 @@ export class Game {
       this.pikemen.length = desired;
     }
     for (const p of this.pikemen) {
-      p.maxHp = Math.round((115 + Math.min(3, Math.max(0, this.upgrades.barracks - 1)) * 25 + extraRanks * 30) * vet);
+      p.maxHp = Math.round((115 + Math.min(3, Math.max(0, this.upgrades.barracks - 1)) * 25) * eliteMult * vet);
       p.hp = Math.min(p.hp, p.maxHp);
-      p.damage = Math.round((19 + Math.min(3, Math.max(0, this.upgrades.barracks - 1)) * 5 + extraRanks * 7) * vet);
+      p.damage = Math.round((19 + Math.min(3, Math.max(0, this.upgrades.barracks - 1)) * 5) * eliteMult * vet);
       if (!p.alive && this.phase === 'intermission') {
         p.alive = true;
         p.hp = p.maxHp;
@@ -419,7 +428,7 @@ export class Game {
       this.masonTimer += step;
       if (this.masonTimer >= 1.0) {
         this.masonTimer -= 1.0;
-        const heal = this.upgrades.masons * 2.5;
+        const heal = Math.max(this.upgrades.masons * 3, Math.round(this.castleMaxHp * this.upgrades.masons * 0.012));
         this.castleHp = Math.min(this.castleMaxHp, this.castleHp + heal);
       }
     }
@@ -487,14 +496,15 @@ export class Game {
 
         const hasBrazier = this.upgrades.brazier > 0;
         const brazierBonus = hasBrazier ? 1 + this.upgrades.brazier * 0.2 : 1.0;
-        const eliteMult = 1 + extraArcherRanks * 0.22;
+        const eliteMult = Math.pow(1.24, extraArcherRanks);
+        const bowScale = Math.pow(1.12, this.upgrades.bowPower);
         this.projectiles.push(
           new Projectile({
             x: slot.x,
             y: slot.y,
             vx,
             vy,
-            damage: Math.round((16 + this.upgrades.bowPower * 3) * vet * brazierBonus * eliteMult),
+            damage: Math.round(18 * bowScale * vet * brazierBonus * eliteMult),
             owner: 'tower',
             kind: hasBrazier ? 'fireArrow' : 'arrow',
           })
@@ -573,7 +583,7 @@ export class Game {
           y: originY + Math.sin(this.ballistaAngle) * 18,
           vx: Math.cos(this.ballistaAngle) * speed,
           vy: Math.sin(this.ballistaAngle) * speed,
-          damage: Math.round((75 + lvl * 28) * vet),
+          damage: Math.round(95 * Math.pow(1.25, lvl - 1) * vet),
           owner: 'tower',
           kind: 'ballistaBolt',
           pierce: Math.min(8, 2 + Math.floor(lvl / 2)),
@@ -622,7 +632,7 @@ export class Game {
           y: startY,
           vx,
           vy,
-          damage: Math.round((58 + lvl * 24) * vet),
+          damage: Math.round(75 * Math.pow(1.25, lvl - 1) * vet),
           owner: 'tower',
           kind: 'fireBomb',
           radius: 10,
@@ -649,7 +659,7 @@ export class Game {
         .sort((a, b) => b.hp - a.hp);
 
       const beamCount = Math.min(3, lvl);
-      const dps = (85 + (lvl - 1) * 45) * this.getVeteranMultiplier();
+      const dps = 110 * Math.pow(1.3, lvl - 1) * this.getVeteranMultiplier();
 
       for (let i = 0; i < Math.min(beamCount, live.length); i++) {
         const target = live[i];
@@ -698,7 +708,7 @@ export class Game {
     if (this.moatTick < 0.35) return;
     this.moatTick -= 0.35;
 
-    const dps = 10 + (lvl - 1) * 12;
+    const dps = 12 * Math.pow(1.28, lvl - 1) * this.getVeteranMultiplier();
     const moatRight = CASTLE_X + Math.min(180, 90 + lvl * 18);
     for (const e of this.enemies) {
       if (e.state === 'dead' || e.state === 'grabbed' || e.state === 'flung' || e.state === 'climb' || e.state === 'glide') {
@@ -878,7 +888,7 @@ export class Game {
         e.state === 'march' &&
         e.x >= CASTLE_X &&
         e.x <= CASTLE_X + Math.min(180, 90 + this.upgrades.moat * 18)
-          ? 1 - Math.min(0.65, 0.25 + this.upgrades.moat * 0.12)
+          ? 1 - Math.min(0.7, 0.28 + this.upgrades.moat * 0.12)
           : 1.0;
       const slowMult = Math.min(e.slowTimer > 0 ? 0.48 : 1.0, moatSlow);
       const rallyMult = e.ralliedTimer > 0 ? 1.28 : 1.0;
@@ -1299,7 +1309,7 @@ export class Game {
     this.kills++;
     const mult = this.getComboMultiplier();
     const condReward = this.condition.rewardMult || 1.0;
-    const treasuryMult = 1 + (this.upgrades.treasury || 0) * 0.12;
+    const treasuryMult = Math.pow(1.14, this.upgrades.treasury || 0);
     const goldGain = Math.round(e.gold * (isHeadshot ? 1.15 : 1.0) * (1 + (mult - 1) * 0.2) * condReward * treasuryMult);
     const scoreGain = Math.round(e.score * mult * condReward);
 
@@ -1321,7 +1331,10 @@ export class Game {
     this.triggerShake(heavy ? 10 : 4, heavy ? 0.3 : 0.14);
 
     // Iron Gate Spikes & Aegis Citadel Ward retaliatory damage against wall attackers
-    const spikeDmg = this.upgrades.gateSpikes > 0 ? 28 + (this.upgrades.gateSpikes - 1) * 32 : 0;
+    const spikeDmg =
+      this.upgrades.gateSpikes > 0
+        ? Math.round(32 * Math.pow(1.28, this.upgrades.gateSpikes - 1) * this.getVeteranMultiplier())
+        : 0;
     const aegisDmg = this.upgrades.aegis > 0 ? Math.round(42 * this.getVeteranMultiplier()) : 0;
     const totalRetaliation = spikeDmg + aegisDmg;
     if (totalRetaliation > 0) {
@@ -1344,7 +1357,8 @@ export class Game {
   }
 
   handleWaveCleared() {
-    const treasuryBonus = (this.upgrades.treasury || 0) * 40;
+    const tLvl = this.upgrades.treasury || 0;
+    const treasuryBonus = tLvl > 0 ? Math.round(40 * Math.pow(1.2, tLvl - 1) * tLvl) : 0;
     const bonus = 20 + this.wave * 7 + treasuryBonus;
     this.gold += bonus;
     this.score += 300 * this.wave;
@@ -1481,7 +1495,7 @@ export class Game {
     const { vx, vy } = this.getBowLaunchVelocity();
     const isOverdraw = this.isOverdrawSweetSpot();
     const powerMult = (0.65 + this.bowPower * 0.65) * (isOverdraw ? 1.35 : 1.0);
-    const baseDmg = 30 * (1 + this.upgrades.bowPower * 0.18) * this.getVeteranMultiplier();
+    const baseDmg = 30 * Math.pow(1.22, this.upgrades.bowPower) * this.getVeteranMultiplier();
     const dmg = Math.round(baseDmg * powerMult);
     const pierce = (this.upgrades.bowPower >= 6 ? 2 : this.upgrades.bowPower >= 3 ? 1 : 0) + (isOverdraw ? 1 : 0);
     const shots = this.upgrades.bowPower >= 7 ? 4 : this.upgrades.bowPower >= 6 ? 3 : this.upgrades.bowPower >= 5 ? 2 : 1;
@@ -1535,7 +1549,7 @@ export class Game {
 
     if (key === 'gateslam') {
       const cfg = ABILITY_BASE.gateslam;
-      const dmgScale = (1 + this.upgrades.abilities * 0.25) * this.getVeteranMultiplier();
+      const dmgScale = Math.pow(1.25, this.upgrades.abilities) * this.getVeteranMultiplier();
       const range = cfg.range + Math.min(80, this.upgrades.abilities * 14);
       const baseDmg = Math.round(cfg.damage * dmgScale);
 
@@ -1587,7 +1601,7 @@ export class Game {
 
     if (key === 'tar') {
       const cfg = ABILITY_BASE.tar;
-      const dmgScale = (1 + this.upgrades.abilities * 0.25) * this.getVeteranMultiplier();
+      const dmgScale = Math.pow(1.25, this.upgrades.abilities) * this.getVeteranMultiplier();
       const brazierDuration = (this.upgrades.brazier || 0) * 2.5;
       this.tarPools.push(
         new TarPool(
@@ -1614,7 +1628,7 @@ export class Game {
 
   executeTargetedAbility(key, targetX) {
     const tx = Math.max(CASTLE_X + 45, Math.min(WORLD_W - 25, targetX));
-    const dmgScale = (1 + this.upgrades.abilities * 0.25) * this.getVeteranMultiplier();
+    const dmgScale = Math.pow(1.25, this.upgrades.abilities) * this.getVeteranMultiplier();
 
     if (key === 'volley') {
       const cfg = ABILITY_BASE.volley;

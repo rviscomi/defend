@@ -225,18 +225,19 @@ export const UPGRADE_DEFS = [
     costScale: 1.55,
     desc: (lvl) => {
       if (lvl === 0) {
-        return '+18% arrow dmg & speed per rank. Unlocks Pierce (3), Fire (4), Twin (5), Triple (6), Quad Explosive (7)!';
+        return '×1.22 compounding arrow dmg per rank. Unlocks Pierce (3), Fire (4), Twin (5), Triple (6), Quad Explosive (7)!';
       }
       const milestones = {
-        1: 'Next: +18% dmg & faster draw',
-        2: 'Next: Piercing arrows',
-        3: 'Next: Flaming broadheads (+siege dmg)',
-        4: 'Next: Twin Shot (2 arrows)',
-        5: 'Next: Triple Fan + Pierce 2',
-        6: 'Next: Quad Explosive Fire-Arrows!',
+        1: 'Next: ×1.22 dmg & faster draw',
+        2: 'Next: ×1.22 dmg + Piercing arrows',
+        3: 'Next: ×1.22 dmg + Flaming broadheads',
+        4: 'Next: ×1.22 dmg + Twin Shot (2 arrows)',
+        5: 'Next: ×1.22 dmg + Triple Fan & Pierce 2',
+        6: 'Next: ×1.22 dmg + Quad Explosive Fire-Arrows!',
       };
-      const perks = `+${lvl * 18}% dmg${lvl >= 3 ? `, Pierce ${lvl >= 6 ? 2 : 1}` : ''}${lvl >= 7 ? ', Quad Explosive' : lvl >= 6 ? ', Triple Fan' : lvl >= 5 ? ', Twin Shot' : ''}`;
-      return `Active: ${perks}. ${milestones[lvl] || 'Next: +18% arrow dmg & velocity.'}`;
+      const mult = Math.pow(1.22, lvl).toFixed(2);
+      const perks = `×${mult} dmg${lvl >= 3 ? `, Pierce ${lvl >= 6 ? 2 : 1}` : ''}${lvl >= 7 ? ', Quad Explosive' : lvl >= 6 ? ', Triple Fan' : lvl >= 5 ? ', Twin Shot' : ''}`;
+      return `Active: ${perks}. ${milestones[lvl] || 'Next: ×1.22 compounding arrow dmg.'}`;
     },
   },
   {
@@ -247,7 +248,7 @@ export const UPGRADE_DEFS = [
     baseCost: 80,
     costScale: 1.52,
     desc: (lvl) =>
-      `+150 Max Wall HP (+${lvl * 150} total), restores 120 HP immediately, and reinforces stoneworks.`,
+      `×1.18 compounding Max Wall HP per rank (now ×${Math.pow(1.18, lvl).toFixed(2)}), restores the added HP immediately.`,
   },
   {
     id: 'moat',
@@ -257,11 +258,11 @@ export const UPGRADE_DEFS = [
     baseCost: 110,
     costScale: 1.6,
     desc: (lvl) => {
-      const nextSlow = Math.min(65, 25 + (lvl + 1) * 12);
-      const nextDps = 10 + lvl * 12;
+      const nextSlow = Math.min(70, 28 + (lvl + 1) * 12);
+      const nextDps = Math.round(12 * Math.pow(1.28, lvl));
       return lvl === 0
-        ? `Dig a spiked moat before the gate — slows ground troops (${nextSlow}%) and deals ${nextDps} DPS.`
-        : `Active: ${Math.min(65, 25 + lvl * 12)}% slow, ${10 + (lvl - 1) * 12} DPS. Next: ${nextSlow}% slow, ${nextDps} DPS.`;
+        ? `Dig a spiked moat before the gate — slows ground troops (${nextSlow}%) and deals ${nextDps} base DPS.`
+        : `Active: ${Math.min(70, 28 + lvl * 12)}% slow, ${Math.round(12 * Math.pow(1.28, lvl - 1))} base DPS. Next: ×1.28 compounding DPS (${nextDps}).`;
     },
   },
   {
@@ -272,10 +273,10 @@ export const UPGRADE_DEFS = [
     baseCost: 95,
     costScale: 1.58,
     desc: (lvl) => {
-      const nextDmg = 28 + lvl * 32;
+      const nextDmg = Math.round(32 * Math.pow(1.28, lvl));
       return lvl === 0
         ? `Bolt iron spikes to your wall — deals ${nextDmg} thorns damage when enemies strike your gate.`
-        : `Active: ${28 + (lvl - 1) * 32} thorns dmg. Next: ${nextDmg} thorns dmg on wall hits.`;
+        : `Active: ${Math.round(32 * Math.pow(1.28, lvl - 1))} base thorns. Next: ×1.28 compounding thorns (${nextDmg}).`;
     },
   },
   {
@@ -299,7 +300,7 @@ export const UPGRADE_DEFS = [
     baseCost: 120,
     costScale: 1.65,
     desc: (lvl) =>
-      `Gilded vault: +${(lvl + 1) * 12}% kill gold & +${(lvl + 1) * 40}g wave bonus${lvl > 0 ? ` (now +${lvl * 12}%)` : ''}.`,
+      `Gilded vault: ×${Math.pow(1.14, lvl + 1).toFixed(2)} compounding kill gold${lvl > 0 ? ` (now ×${Math.pow(1.14, lvl).toFixed(2)})` : ''} & scaling wave bonus.`,
   },
   {
     id: 'towerArchers',
@@ -311,7 +312,7 @@ export const UPGRADE_DEFS = [
     desc: (lvl) =>
       lvl < 4
         ? `Station an automated stick archer on your battlements (${lvl}/4 active).`
-        : `4/4 archers active (Elite Rank ${lvl - 3}): +22% archer damage & faster volleys.`,
+        : `4/4 archers active (Elite ×${Math.pow(1.24, lvl - 4).toFixed(2)} dmg): next rank multiplies dmg ×1.24.`,
   },
   {
     id: 'barracks',
@@ -323,7 +324,7 @@ export const UPGRADE_DEFS = [
     desc: (lvl) =>
       lvl < 4
         ? `Train stick pikemen who sortie to hold back invaders (${lvl}/4 squad size).`
-        : `4/4 squad active (Elite Rank ${lvl - 3}): +30 HP & +7 pike damage per rank.`,
+        : `4/4 squad active (Elite ×${Math.pow(1.24, lvl - 4).toFixed(2)} HP & dmg): next rank multiplies both ×1.24.`,
   },
   {
     id: 'abilities',
@@ -333,7 +334,7 @@ export const UPGRADE_DEFS = [
     baseCost: 105,
     costScale: 1.6,
     desc: (lvl) =>
-      `Boosts Fire Volley, Boiling Tar & Catapult dmg (+${(lvl + 1) * 25}%) and trims cooldowns.`,
+      `×1.25 compounding power to Volley, Tar, Catapult & Gate Slam (now ×${Math.pow(1.25, lvl).toFixed(2)}) + shorter cooldowns.`,
   },
   {
     id: 'ballista',
@@ -345,7 +346,7 @@ export const UPGRADE_DEFS = [
     desc: (lvl) =>
       lvl === 0
         ? 'Mount a heavy turret firing piercing bolts with 1.5× siege/boss damage.'
-        : `Rank ${lvl}: +28 bolt dmg & faster reload (1.5× dmg vs Rams, Catapults, Juggernauts & Warlords).`,
+        : `Rank ${lvl} (${Math.round(95 * Math.pow(1.25, lvl - 1))} base dmg): next rank multiplies bolt dmg ×1.25.`,
   },
   {
     id: 'mortar',
@@ -357,7 +358,7 @@ export const UPGRADE_DEFS = [
     desc: (lvl) =>
       lvl === 0
         ? 'Auto-lob explosive Greek Fire bombs onto the densest enemy cluster.'
-        : `Rank ${lvl}: +24 AoE bomb dmg, hotter burn & faster mortar reload.`,
+        : `Rank ${lvl} (${Math.round(75 * Math.pow(1.25, lvl - 1))} base AoE): next rank multiplies bomb dmg ×1.25.`,
   },
   {
     id: 'masons',
@@ -367,7 +368,7 @@ export const UPGRADE_DEFS = [
     baseCost: 85,
     costScale: 1.65,
     desc: (lvl) =>
-      `Passively repairs your wall out of combat (${lvl > 0 ? `${lvl * 2.5} → ` : ''}${(lvl + 1) * 2.5} HP/sec).`,
+      `Repairs ${(lvl + 1) * 1.2}% of Max Wall HP/sec out of combat${lvl > 0 ? ` (now ${(lvl * 1.2).toFixed(1)}%/sec)` : ''}.`,
   },
   {
     id: 'veteran',
@@ -377,7 +378,7 @@ export const UPGRADE_DEFS = [
     costScale: 1.65,
     isRepeatable: true,
     desc: (lvl) =>
-      `Compounding mastery (Rank ${lvl}): ×${Math.pow(1.1, lvl).toFixed(2)} dmg to ALL weapons, turrets & abilities.`,
+      `Compounding mastery (Rank ${lvl}): ×${Math.pow(1.14, lvl).toFixed(2)} dmg to ALL weapons, turrets, moat, spikes & abilities.`,
   },
   {
     id: 'warhorn',
@@ -395,7 +396,7 @@ export const UPGRADE_DEFS = [
     baseCost: 45,
     costScale: 1.0,
     isConsumable: true,
-    desc: () => 'Immediately restores 120 Castle Wall HP.',
+    desc: () => 'Immediately restores 25% of Max Castle Wall HP (minimum 140 HP).',
   },
   {
     id: 'sunfire',
@@ -409,10 +410,10 @@ export const UPGRADE_DEFS = [
       lvl === 0
         ? 'Legendary Relic: Mounts a Sunfire Obelisk that sears high-HP & armored foes with an armor-piercing beam.'
         : lvl === 1
-          ? 'Rank 1: Single sunbeam. Next: TWIN SUNBEAMS + higher DPS!'
+          ? 'Rank 1: Single beam. Next: TWIN BEAMS + ×1.30 compounding DPS!'
           : lvl === 2
-            ? 'Rank 2: Twin sunbeams. Next: TRIPLE SUNBEAMS + higher DPS!'
-            : `Rank ${lvl}: Triple sunbeams (${85 + (lvl - 1) * 45} DPS/beam). Next: +45 DPS per beam!`,
+            ? 'Rank 2: Twin beams. Next: TRIPLE BEAMS + ×1.30 compounding DPS!'
+            : `Rank ${lvl}: Triple beams (${Math.round(110 * Math.pow(1.3, lvl - 1))} base DPS/beam). Next: ×1.30 compounding DPS!`,
   },
   {
     id: 'aegis',

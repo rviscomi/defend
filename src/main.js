@@ -237,7 +237,7 @@ function syncHud(g) {
 }
 
 const ARMORY_CATEGORIES = {
-  offense: new Set(['bowPower', 'ballista', 'mortar', 'abilities', 'veteran']),
+  offense: new Set(['bowPower', 'sharpshooter', 'ballista', 'mortar', 'abilities', 'veteran']),
   castle: new Set(['wallFortify', 'moat', 'gateSpikes', 'brazier', 'treasury', 'towerArchers', 'barracks', 'masons']),
   relics: new Set(['sunfire', 'aegis', 'cataclysm', 'warhorn', 'repair']),
 };

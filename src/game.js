@@ -51,6 +51,7 @@ export class Game {
 
     this.upgrades = {
       bowPower: 0,
+      sharpshooter: 0,
       wallFortify: 0,
       moat: 0,
       gateSpikes: 0,
@@ -168,7 +169,12 @@ export class Game {
   }
 
   isOverdrawSweetSpot() {
-    return this.isDrawingBow && this.bowPower >= 0.96 && this.overdrawTimer > 0 && this.overdrawTimer <= 0.45;
+    const windowSec = 0.45 + Math.min(0.8, (this.upgrades.sharpshooter || 0) * 0.08);
+    return this.isDrawingBow && this.bowPower >= 0.96 && this.overdrawTimer > 0 && this.overdrawTimer <= windowSec;
+  }
+
+  getHeadshotMultiplier() {
+    return 2.2 + (this.upgrades.sharpshooter || 0) * 0.35;
   }
 
   getUpgradeCost(id) {
@@ -1229,7 +1235,8 @@ export class Game {
         armorMult = 1 - e.spec.arrowResist;
       }
 
-      const dmg = Math.max(1, Math.round(p.damage * (isHeadshot ? 2.2 : 1.0) * siegeMult * armorMult));
+      const headshotMult = isHeadshot ? this.getHeadshotMultiplier() : 1.0;
+      const dmg = Math.max(1, Math.round(p.damage * headshotMult * siegeMult * armorMult));
       const killed = e.takeDamage(dmg, { isHeadshot, knockbackX: isHeadshot ? 14 : 6 });
       if (p.kind === 'fireArrow') e.burnTimer = 2.4;
 
@@ -1319,10 +1326,13 @@ export class Game {
   onEnemyKilled(e, isHeadshot, customTag = null) {
     this.kills++;
     const mult = this.getComboMultiplier();
+    const sharpComboBonus = mult > 1 ? 1 + (this.upgrades.sharpshooter || 0) * 0.08 : 1.0;
     const condReward = this.condition.rewardMult || 1.0;
     const treasuryMult = Math.pow(1.14, this.upgrades.treasury || 0);
-    const goldGain = Math.round(e.gold * (isHeadshot ? 1.15 : 1.0) * (1 + (mult - 1) * 0.2) * condReward * treasuryMult);
-    const scoreGain = Math.round(e.score * mult * condReward);
+    const goldGain = Math.round(
+      e.gold * (isHeadshot ? 1.15 : 1.0) * (1 + (mult - 1) * 0.2) * sharpComboBonus * condReward * treasuryMult
+    );
+    const scoreGain = Math.round(e.score * mult * sharpComboBonus * condReward);
 
     this.gold += goldGain;
     this.score += scoreGain;

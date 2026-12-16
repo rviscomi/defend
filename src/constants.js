@@ -241,6 +241,21 @@ export const UPGRADE_DEFS = [
     },
   },
   {
+    id: 'sharpshooter',
+    name: "Sharpshooter's Eye",
+    maxLevel: 99,
+    isRepeatable: true,
+    baseCost: 115,
+    costScale: 1.65,
+    desc: (lvl) => {
+      const curHs = (2.2 + lvl * 0.35).toFixed(2);
+      const nextHs = (2.2 + (lvl + 1) * 0.35).toFixed(2);
+      return lvl === 0
+        ? `Rewards manual aim: Headshots ${curHs}× → ${nextHs}×, wider Overdraw sweet spot, and +8% Combo bounty per rank.`
+        : `Active: ${curHs}× Headshots, +${lvl * 8}% Combo bounty. Next: ${nextHs}× Headshots & wider Overdraw window.`;
+    },
+  },
+  {
     id: 'wallFortify',
     name: 'Fortify Keep',
     maxLevel: 99,

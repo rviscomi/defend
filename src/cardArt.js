@@ -239,6 +239,48 @@ const SCENES = {
     drawSparks(ctx, 245, 50, CRIMSON, 8);
   },
 
+  sharpshooter(ctx) {
+    drawBackdrop(ctx, { legendary: true });
+    // Armored stick invader on right with golden crosshair locked squarely on head
+    drawStick(ctx, 214, 82, { facing: -1, scale: 1.2, helmet: '#3e444c', lean: 4 });
+    const hx = 209;
+    const hy = 41;
+
+    // Incoming flaming arrow streak dead-on to head
+    ctx.strokeStyle = 'rgba(217, 107, 31, 0.5)';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(42, 24);
+    ctx.lineTo(hx - 16, hy - 2);
+    ctx.stroke();
+    drawArrow(ctx, hx - 22, hy - 2, 0.1, true);
+
+    // High-contrast tactical reticle locked on head
+    ctx.save();
+    ctx.translate(hx, hy);
+    ctx.strokeStyle = '#faf6ed';
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 15, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = CRIMSON;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 15, 0, Math.PI * 2);
+    ctx.moveTo(-22, 0);
+    ctx.lineTo(-7, 0);
+    ctx.moveTo(7, 0);
+    ctx.lineTo(22, 0);
+    ctx.moveTo(0, -22);
+    ctx.lineTo(0, -7);
+    ctx.moveTo(0, 7);
+    ctx.lineTo(0, 22);
+    ctx.stroke();
+    ctx.restore();
+
+    drawSparks(ctx, hx + 8, hy - 4, GOLD, 8);
+  },
+
   wallFortify(ctx) {
     drawBackdrop(ctx);
     // Tall back tower + flag

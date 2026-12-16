@@ -1,6 +1,7 @@
 import { CAMPAIGN_WAVES, UPGRADE_DEFS } from './constants.js';
 import { sound } from './audio.js';
 import { Game } from './game.js';
+import { createUpgradeEmblem } from './icons.js';
 import { Renderer } from './renderer.js';
 
 // DOM Elements
@@ -250,15 +251,22 @@ function renderArmory() {
       ? UPGRADE_DEFS
       : UPGRADE_DEFS.filter((def) => ARMORY_CATEGORIES[activeArmoryTab]?.has(def.id));
 
-  const rows = visibleDefs.map((def) => {
+  const cards = visibleDefs.map((def) => {
     const lvl = game.upgrades[def.id] || 0;
     const maxed = !def.isConsumable && !def.isRepeatable && lvl >= def.maxLevel;
     const cost = game.getUpgradeCost(def.id);
     const fullHp = def.id === 'repair' && game.castleHp >= game.castleMaxHp;
     const canBuy = !maxed && !fullHp && game.gold >= cost;
 
-    const row = document.createElement('div');
-    row.className = def.isLegendary ? 'upgrade-row legendary' : 'upgrade-row';
+    const card = document.createElement('div');
+    card.className = def.isLegendary ? 'upgrade-card legendary' : 'upgrade-card';
+
+    const body = document.createElement('div');
+    body.className = 'upgrade-body';
+
+    const emblem = document.createElement('div');
+    emblem.className = 'upgrade-emblem';
+    emblem.append(createUpgradeEmblem(def.id));
 
     const info = document.createElement('div');
     info.className = 'upgrade-meta';
@@ -284,24 +292,10 @@ function renderArmory() {
     descEl.textContent = def.desc(lvl);
 
     info.append(top, descEl);
+    body.append(emblem, info);
 
     const actions = document.createElement('div');
     actions.className = 'upgrade-actions';
-
-    const sellValue = game.getUpgradeSellValue(def.id);
-    if (sellValue > 0) {
-      const sellBtn = document.createElement('button');
-      sellBtn.type = 'button';
-      sellBtn.className = 'upgrade-sell-btn';
-      sellBtn.title = `Sell 1 rank for ${sellValue} gold (75% refund)`;
-      sellBtn.textContent = `Sell +${sellValue.toLocaleString()}g`;
-      sellBtn.addEventListener('click', () => {
-        if (game.sellUpgrade(def.id)) {
-          renderArmory();
-        }
-      });
-      actions.append(sellBtn);
-    }
 
     const buyBtn = document.createElement('button');
     buyBtn.type = 'button';
@@ -326,11 +320,27 @@ function renderArmory() {
     });
 
     actions.append(buyBtn);
-    row.append(info, actions);
-    return row;
+
+    const sellValue = game.getUpgradeSellValue(def.id);
+    if (sellValue > 0) {
+      const sellBtn = document.createElement('button');
+      sellBtn.type = 'button';
+      sellBtn.className = 'upgrade-sell-btn';
+      sellBtn.title = `Sell 1 rank for ${sellValue} gold (75% refund)`;
+      sellBtn.textContent = `Sell +${sellValue.toLocaleString()}g`;
+      sellBtn.addEventListener('click', () => {
+        if (game.sellUpgrade(def.id)) {
+          renderArmory();
+        }
+      });
+      actions.append(sellBtn);
+    }
+
+    card.append(body, actions);
+    return card;
   });
 
-  upgradeGrid.replaceChildren(...rows);
+  upgradeGrid.replaceChildren(...cards);
 }
 
 function selectArmoryTab(tabBtn, moveFocus = false) {

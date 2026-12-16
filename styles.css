@@ -642,8 +642,8 @@ kbd {
 /* Native <dialog> Modals */
 dialog.sketch-dialog {
   padding: 24px 26px;
-  max-width: 780px;
-  width: min(94vw, 780px);
+  max-width: 840px;
+  width: min(94vw, 840px);
   max-height: 86dvh;
   background: var(--paper-elevated);
   color: var(--ink);
@@ -770,56 +770,89 @@ dialog::backdrop {
   border-block-end: 2.5px solid var(--ink);
 }
 
-/* Quartermaster Ledger List (replaces cookie-cutter card grid) */
+/* Quartermaster Illustrated Card Grid (2-col spacious cards with bespoke ink emblems) */
 .upgrade-ledger {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+  overflow-y: auto;
+  padding: 2px 4px 4px 2px;
+}
+
+.upgrade-card {
   display: flex;
   flex-direction: column;
-  overflow-y: auto;
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-md);
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px;
   background: var(--paper);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-subtle);
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
-.upgrade-row {
+.upgrade-card:hover {
+  background: var(--paper-elevated);
+  border-color: rgba(34, 29, 24, 0.42);
+}
+
+.upgrade-card.legendary {
+  background: linear-gradient(180deg, #faf2dc 0%, #f3e4bd 100%);
+  border-color: rgba(166, 111, 20, 0.55);
+}
+
+.upgrade-card.legendary:hover {
+  background: linear-gradient(180deg, #fcf6e6 0%, #f6e9c8 100%);
+  border-color: var(--gold);
+}
+
+.upgrade-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.upgrade-emblem {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
   display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: 14px;
-  padding: 11px 14px;
-  border-bottom: 1px solid var(--hairline);
-  transition: background-color 0.12s ease;
+  place-items: center;
+  background: var(--paper-elevated);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
 }
 
-.upgrade-row:last-child {
-  border-bottom: none;
+.upgrade-card.legendary .upgrade-emblem {
+  background: #fdf8ec;
+  border-color: rgba(166, 111, 20, 0.5);
+  color: #7c4f08;
 }
 
-.upgrade-row:hover {
-  background: rgba(250, 246, 237, 0.72);
-}
-
-.upgrade-row.legendary {
-  background: rgba(245, 236, 214, 0.65);
-}
-
-.upgrade-row.legendary:hover {
-  background: rgba(245, 236, 214, 0.95);
+.upgrade-emblem-svg {
+  width: 30px;
+  height: 30px;
 }
 
 .upgrade-meta {
   min-width: 0;
+  flex: 1;
 }
 
 .upgrade-top {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  flex-wrap: wrap;
 }
 
 .upgrade-name {
-  font-weight: 700;
-  font-size: 0.93rem;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 1rem;
+  letter-spacing: -0.01em;
 }
 
 .upgrade-lvl {
@@ -827,20 +860,21 @@ dialog::backdrop {
   font-variant-numeric: tabular-nums;
   font-size: 0.7rem;
   font-weight: 700;
-  padding: 1px 7px;
+  padding: 2px 7px;
   color: var(--ink-soft);
   background: var(--paper-deep);
   border-radius: 999px;
+  white-space: nowrap;
 }
 
-.upgrade-row.legendary .upgrade-lvl {
+.upgrade-card.legendary .upgrade-lvl {
   background: var(--gold);
   color: #faf6ed;
 }
 
 .upgrade-desc {
-  margin: 3px 0 0;
-  font-size: 0.8rem;
+  margin: 4px 0 0;
+  font-size: 0.81rem;
   color: var(--ink-soft);
   line-height: 1.4;
 }
@@ -848,20 +882,23 @@ dialog::backdrop {
 .upgrade-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline);
 }
 
 .upgrade-buy-btn {
+  flex: 1;
   display: inline-flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  padding: 6px 12px;
+  padding: 7px 12px;
   background: var(--paper-elevated);
   border: 1px solid var(--hairline-strong);
   border-radius: var(--radius-sm);
   font-weight: 600;
-  font-size: 0.82rem;
+  font-size: 0.84rem;
   white-space: nowrap;
   transition: background-color 0.14s ease, border-color 0.14s ease;
 }
@@ -884,15 +921,15 @@ dialog::backdrop {
 }
 
 .upgrade-sell-btn {
-  padding: 6px 9px;
+  padding: 7px 10px;
   background: transparent;
   color: var(--crimson-dark);
-  border: 1px solid rgba(169, 50, 38, 0.3);
+  border: 1px solid rgba(169, 50, 38, 0.32);
   border-radius: var(--radius-sm);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-weight: 600;
-  font-size: 0.74rem;
+  font-size: 0.76rem;
   white-space: nowrap;
   transition: background-color 0.14s ease, border-color 0.14s ease;
 }
@@ -1050,8 +1087,7 @@ dialog.end-dialog {
   .hp-meter-wrap {
     min-width: 110px;
   }
-  .upgrade-row {
+  .upgrade-ledger {
     grid-template-columns: 1fr;
-    gap: 8px;
   }
 }

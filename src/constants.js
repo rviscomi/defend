@@ -412,7 +412,7 @@ export const UPGRADE_DEFS = [
   {
     id: 'abilities',
     name: 'Siege Craft',
-    unlockWave: 4,
+    unlockWave: 7,
     maxLevel: 99,
     isRepeatable: true,
     baseCost: 105,
@@ -589,8 +589,8 @@ export const SIEGE_CONDITIONS = {
 };
 
 export const ABILITY_BASE = {
-  volley: { name: 'Fire Volley (Q)', unlockWave: 1, cooldown: 14, arrows: 11, damage: 34 },
-  tar: { name: 'Boiling Tar (W)', unlockWave: 3, cooldown: 16, duration: 7.5, dps: 28, slow: 0.45 },
-  catapult: { name: 'Catapult (E)', unlockWave: 5, cooldown: 16, damage: 340, radius: 120 },
-  gateslam: { name: 'Gate Slam (R)', unlockWave: 7, cooldown: 15, damage: 110, range: 265 },
+  volley: { name: 'Fire Volley (Q)', unlockWave: 7, cooldown: 14, arrows: 11, damage: 34 },
+  tar: { name: 'Boiling Tar (W)', unlockWave: 10, cooldown: 16, duration: 7.5, dps: 28, slow: 0.45 },
+  catapult: { name: 'Catapult (E)', unlockWave: 15, cooldown: 16, damage: 340, radius: 120 },
+  gateslam: { name: 'Gate Slam (R)', unlockWave: 20, cooldown: 15, damage: 110, range: 265 },
 };

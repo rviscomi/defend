@@ -448,8 +448,13 @@ export const UPGRADE_DEFS = [
     isRepeatable: true,
     baseCost: 85,
     costScale: 1.65,
-    desc: (lvl) =>
-      `Repairs ${((lvl + 1) * 1.2).toFixed(1)}% of Max Wall HP/sec out of combat${lvl > 0 ? ` (now ${(lvl * 1.2).toFixed(1)}%/sec)` : ''}.`,
+    desc: (lvl) => {
+      const delay = (l) => (0.5 + 2.5 * Math.pow(0.86, l)).toFixed(1);
+      const rate = (l) => (l * 1.4 * Math.pow(1.06, Math.max(0, l - 1))).toFixed(1);
+      return lvl === 0
+        ? `Repairs ${rate(1)}% Max HP/sec (${delay(1)}s after hits); higher ranks heal faster & recover sooner!`
+        : `Active: ${rate(lvl)}% HP/sec (${delay(lvl)}s delay). Next: ${rate(lvl + 1)}% HP/sec (${delay(lvl + 1)}s delay).`;
+    },
   },
   {
     id: 'veteran',

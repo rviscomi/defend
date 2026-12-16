@@ -483,15 +483,18 @@ export class Game {
       }
     }
 
-    // Passive Mason repair (only when wall hasn't taken damage in the last 3s)
+    // Passive Mason repair (delay & tick interval both get faster as Masons rank up!)
     if (this.wallDamageCooldown > 0) {
       this.wallDamageCooldown = Math.max(0, this.wallDamageCooldown - step);
     }
     if (this.upgrades.masons > 0 && this.wallDamageCooldown <= 0 && this.castleHp < this.castleMaxHp && this.phase === 'playing') {
+      const mLvl = this.upgrades.masons;
+      const tickInterval = Math.max(0.25, Math.pow(0.92, mLvl - 1));
       this.masonTimer += step;
-      if (this.masonTimer >= 1.0) {
-        this.masonTimer -= 1.0;
-        const heal = Math.max(this.upgrades.masons * 3, Math.round(this.castleMaxHp * this.upgrades.masons * 0.012));
+      if (this.masonTimer >= tickInterval) {
+        this.masonTimer -= tickInterval;
+        const healPerSec = Math.max(mLvl * 3, this.castleMaxHp * mLvl * 0.014 * Math.pow(1.06, mLvl - 1));
+        const heal = Math.max(1, Math.round(healPerSec * tickInterval));
         this.castleHp = Math.min(this.castleMaxHp, this.castleHp + heal);
       }
     }
@@ -1507,7 +1510,7 @@ export class Game {
     const reduced = Math.max(1, Math.round(amount * this.getAegisDamageMult()));
     this.castleHp = Math.max(0, this.castleHp - reduced);
     this.wallHitFlash = 1.0;
-    this.wallDamageCooldown = 3.0;
+    this.wallDamageCooldown = 0.5 + 2.5 * Math.pow(0.86, this.upgrades.masons || 0);
     sound.playWallHit(heavy);
     this.triggerShake(heavy ? 10 : 4, heavy ? 0.3 : 0.14);
 

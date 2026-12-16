@@ -265,6 +265,11 @@ button:focus-visible {
   border-color: rgba(34, 29, 24, 0.42);
 }
 
+.icon-btn[aria-pressed="false"] {
+  opacity: 0.58;
+  text-decoration: line-through;
+}
+
 .primary-btn {
   padding: 10px 20px;
   background: var(--ink);

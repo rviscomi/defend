@@ -19,8 +19,11 @@ export class Renderer {
     this.dpr = window.devicePixelRatio || 1;
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     this.reducedMotion = motionQuery.matches;
+    this.shakeEnabled = !this.reducedMotion;
     motionQuery.addEventListener('change', (e) => {
       this.reducedMotion = e.matches;
+      if (e.matches) this.shakeEnabled = false;
+      this.onMotionChange?.(this.shakeEnabled);
     });
   }
 
@@ -60,10 +63,10 @@ export class Renderer {
     ctx.fillStyle = '#e7ddc7';
     ctx.fillRect(0, 0, w, h);
 
-    // Apply camera shake (disabled if reduced motion)
+    // Apply camera shake (respects both user Shake toggle and prefers-reduced-motion)
     let shakeX = 0;
     let shakeY = 0;
-    if (!this.reducedMotion && game.shakeTime > 0) {
+    if (this.shakeEnabled && !this.reducedMotion && game.shakeTime > 0) {
       const mag = game.shakeIntensity * (game.shakeTime / 0.35);
       shakeX = (Math.random() - 0.5) * mag;
       shakeY = (Math.random() - 0.5) * mag;

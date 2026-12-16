@@ -21,6 +21,7 @@ const hudComboText = document.getElementById('hud-combo-text');
 const btnSound = document.getElementById('btn-sound');
 const iconSoundOn = document.getElementById('icon-sound-on');
 const iconSoundOff = document.getElementById('icon-sound-off');
+const btnShake = document.getElementById('btn-shake');
 const btnPause = document.getElementById('btn-pause');
 const labelPause = document.getElementById('label-pause');
 const armoryTabBtns = Array.from(document.querySelectorAll('.armory-tab'));
@@ -77,6 +78,36 @@ const btnEndless = document.getElementById('btn-endless');
 const btnRestart = document.getElementById('btn-restart');
 
 const renderer = new Renderer(canvas);
+const SHAKE_PREF_KEY = 'stick_bastion_shake_v1';
+
+function initShakePref() {
+  if (renderer.reducedMotion) {
+    renderer.shakeEnabled = false;
+  } else {
+    try {
+      const saved = localStorage.getItem(SHAKE_PREF_KEY);
+      if (saved === 'off') renderer.shakeEnabled = false;
+      else if (saved === 'on') renderer.shakeEnabled = true;
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  syncShakeButton();
+}
+
+function syncShakeButton() {
+  const active = renderer.shakeEnabled && !renderer.reducedMotion;
+  btnShake.setAttribute('aria-pressed', String(active));
+  btnShake.title = renderer.reducedMotion
+    ? 'Screen shake disabled by system Reduced Motion preference'
+    : active
+      ? 'Disable Screen Shake'
+      : 'Enable Screen Shake';
+}
+
+renderer.onMotionChange = () => syncShakeButton();
+initShakePref();
+
 let bannerTimeout = null;
 let pausedByModal = false;
 
@@ -464,6 +495,21 @@ function syncSoundIcons(muted) {
 
 btnSound.addEventListener('click', () => {
   syncSoundIcons(sound.toggleMute());
+});
+
+btnShake.addEventListener('click', () => {
+  if (renderer.reducedMotion) {
+    renderer.shakeEnabled = false;
+    syncShakeButton();
+    return;
+  }
+  renderer.shakeEnabled = !renderer.shakeEnabled;
+  try {
+    localStorage.setItem(SHAKE_PREF_KEY, renderer.shakeEnabled ? 'on' : 'off');
+  } catch {
+    // Ignore storage errors
+  }
+  syncShakeButton();
 });
 
 btnPause.addEventListener('click', () => {

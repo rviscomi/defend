@@ -368,7 +368,7 @@ export const UPGRADE_DEFS = [
     baseCost: 85,
     costScale: 1.65,
     desc: (lvl) =>
-      `Repairs ${(lvl + 1) * 1.2}% of Max Wall HP/sec out of combat${lvl > 0 ? ` (now ${(lvl * 1.2).toFixed(1)}%/sec)` : ''}.`,
+      `Repairs ${((lvl + 1) * 1.2).toFixed(1)}% of Max Wall HP/sec out of combat${lvl > 0 ? ` (now ${(lvl * 1.2).toFixed(1)}%/sec)` : ''}.`,
   },
   {
     id: 'veteran',

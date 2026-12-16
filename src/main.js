@@ -1,7 +1,7 @@
 import { CAMPAIGN_WAVES, UPGRADE_DEFS } from './constants.js';
 import { sound } from './audio.js';
+import { createUpgradeArt } from './cardArt.js';
 import { Game } from './game.js';
-import { createUpgradeEmblem } from './icons.js';
 import { Renderer } from './renderer.js';
 
 // DOM Elements
@@ -261,21 +261,9 @@ function renderArmory() {
     const card = document.createElement('div');
     card.className = def.isLegendary ? 'upgrade-card legendary' : 'upgrade-card';
 
-    const body = document.createElement('div');
-    body.className = 'upgrade-body';
-
-    const emblem = document.createElement('div');
-    emblem.className = 'upgrade-emblem';
-    emblem.append(createUpgradeEmblem(def.id));
-
-    const info = document.createElement('div');
-    info.className = 'upgrade-meta';
-    const top = document.createElement('div');
-    top.className = 'upgrade-top';
-
-    const nameEl = document.createElement('span');
-    nameEl.className = 'upgrade-name';
-    nameEl.textContent = def.name;
+    const artWrap = document.createElement('div');
+    artWrap.className = 'upgrade-art-wrap';
+    artWrap.append(createUpgradeArt(def.id));
 
     const lvlEl = document.createElement('span');
     lvlEl.className = 'upgrade-lvl';
@@ -284,15 +272,18 @@ function renderArmory() {
       : def.isRepeatable
         ? `Rank ${lvl}`
         : `Lvl ${lvl}/${def.maxLevel}`;
+    artWrap.append(lvlEl);
 
-    top.append(nameEl, lvlEl);
+    const content = document.createElement('div');
+    content.className = 'upgrade-content';
+
+    const nameEl = document.createElement('div');
+    nameEl.className = 'upgrade-name';
+    nameEl.textContent = def.name;
 
     const descEl = document.createElement('p');
     descEl.className = 'upgrade-desc';
     descEl.textContent = def.desc(lvl);
-
-    info.append(top, descEl);
-    body.append(emblem, info);
 
     const actions = document.createElement('div');
     actions.className = 'upgrade-actions';
@@ -336,7 +327,8 @@ function renderArmory() {
       actions.append(sellBtn);
     }
 
-    card.append(body, actions);
+    content.append(nameEl, descEl, actions);
+    card.append(artWrap, content);
     return card;
   });
 

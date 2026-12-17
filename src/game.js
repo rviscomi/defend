@@ -1,5 +1,7 @@
 import {
   ABILITY_BASE,
+  AUTO_ABILITY_COSTS,
+  AUTOFIRE_BOW_COST,
   CAMPAIGN_WAVES,
   CASTLE_TOP_Y,
   CASTLE_X,
@@ -106,6 +108,7 @@ export class Game {
     this.bowPower = 0.35;
     this.spaceAutofire = false;
     this.spaceAutofired = false;
+    this.autoGoldWarnTimer = 0;
 
     // Grab & fling state
     this.grabbedEnemy = null;
@@ -421,6 +424,7 @@ export class Game {
     this.overdrawTimer = 0;
     this.spaceAutofire = false;
     this.spaceAutofired = false;
+    this.autoGoldWarnTimer = 0;
     this.paused = false;
     this.combo = 0;
     this.comboTimer = 0;
@@ -504,6 +508,7 @@ export class Game {
 
     if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - step);
     if (this.wallHitFlash > 0) this.wallHitFlash = Math.max(0, this.wallHitFlash - step * 3);
+    if (this.autoGoldWarnTimer > 0) this.autoGoldWarnTimer = Math.max(0, this.autoGoldWarnTimer - step);
 
     // Cooldowns
     for (const key of Object.keys(this.cooldowns)) {
@@ -534,10 +539,14 @@ export class Game {
       }
       this.updateBowAim(this.pointerWorld);
       if (this.spaceAutofire && this.phase === 'playing' && this.bowPower >= 1) {
-        this.firePlayerBow({ fromAutofire: true });
-        this.spaceAutofired = true;
-        this.bowPower = 0.36;
-        this.overdrawTimer = 0;
+        if (this.spendAutoGold(AUTOFIRE_BOW_COST)) {
+          this.firePlayerBow({ fromAutofire: true });
+          this.spaceAutofired = true;
+          this.bowPower = 0.36;
+          this.overdrawTimer = 0;
+        } else {
+          this.warnLowAutoGold(`NEED ${AUTOFIRE_BOW_COST}g!`);
+        }
       }
     } else {
       this.overdrawTimer = 0;
@@ -676,6 +685,19 @@ export class Game {
     return Math.max(CASTLE_X + 55, Math.min(WORLD_W - 25, best.x - leadX));
   }
 
+  spendAutoGold(cost) {
+    if (cost <= 0 || this.unlimitedGold) return true;
+    if (this.gold < cost) return false;
+    this.gold -= cost;
+    return true;
+  }
+
+  warnLowAutoGold(label = 'LOW GOLD!') {
+    if (this.autoGoldWarnTimer > 0) return;
+    this.autoGoldWarnTimer = 1.8;
+    this.floatingTexts.push(new FloatingText(CASTLE_X + 75, CASTLE_TOP_Y - 26, label, '#9c670b', 0.9));
+  }
+
   updateAutoAbilities() {
     if (!this.autoAbilities || this.phase !== 'playing' || this.paused) return;
 
@@ -690,35 +712,47 @@ export class Game {
 
     // Q — Fire Volley: fire at cursor when on the battlefield, else densest cluster
     if (this.isAbilityUnlocked('volley') && this.cooldowns.volley <= 0) {
-      const pool = focusAll.length > 0 ? focusAll : liveEnemies;
-      const tx = cursorOnField ? this.pointerWorld.x : this.pickClusterTargetX(pool, liveEnemies, 105);
-      if (this.targetingAbility === 'volley') this.targetingAbility = null;
-      this.executeTargetedAbility('volley', tx);
+      if (this.spendAutoGold(AUTO_ABILITY_COSTS.volley)) {
+        const pool = focusAll.length > 0 ? focusAll : liveEnemies;
+        const tx = cursorOnField ? this.pointerWorld.x : this.pickClusterTargetX(pool, liveEnemies, 105);
+        if (this.targetingAbility === 'volley') this.targetingAbility = null;
+        this.executeTargetedAbility('volley', tx);
+      } else {
+        this.warnLowAutoGold(`AUTO Q: ${AUTO_ABILITY_COSTS.volley}g`);
+      }
     }
 
     // W — Boiling Tar: deploy when grounded enemies approach the gate zone
     if (this.isAbilityUnlocked('tar') && this.cooldowns.tar <= 0) {
       const nearGate = grounded.some((e) => e.x <= CASTLE_X + 280);
       if (nearGate) {
-        this.activateAbility('tar', false);
+        if (this.spendAutoGold(AUTO_ABILITY_COSTS.tar)) {
+          this.activateAbility('tar', false);
+        } else {
+          this.warnLowAutoGold(`AUTO W: ${AUTO_ABILITY_COSTS.tar}g`);
+        }
       }
     }
 
     // E — Catapult Boulder: fire at cursor when on the battlefield (only if grounded targets exist)
     if (this.isAbilityUnlocked('catapult') && this.cooldowns.catapult <= 0 && grounded.length > 0) {
-      let tx;
-      if (cursorOnField) {
-        tx = this.pointerWorld.x;
+      if (this.spendAutoGold(AUTO_ABILITY_COSTS.catapult)) {
+        let tx;
+        if (cursorOnField) {
+          tx = this.pointerWorld.x;
+        } else {
+          const pool = focusGround.length > 0 ? focusGround : grounded;
+          const heavies = pool.filter(
+            (e) => e.type === 'catapult' || e.type === 'warlord' || e.type === 'juggernaut' || e.type === 'ram'
+          );
+          const targetPool = heavies.length > 0 ? heavies : pool;
+          tx = this.pickClusterTargetX(targetPool, grounded, 115);
+        }
+        if (this.targetingAbility === 'catapult') this.targetingAbility = null;
+        this.executeTargetedAbility('catapult', tx);
       } else {
-        const pool = focusGround.length > 0 ? focusGround : grounded;
-        const heavies = pool.filter(
-          (e) => e.type === 'catapult' || e.type === 'warlord' || e.type === 'juggernaut' || e.type === 'ram'
-        );
-        const targetPool = heavies.length > 0 ? heavies : pool;
-        tx = this.pickClusterTargetX(targetPool, grounded, 115);
+        this.warnLowAutoGold(`AUTO E: ${AUTO_ABILITY_COSTS.catapult}g`);
       }
-      if (this.targetingAbility === 'catapult') this.targetingAbility = null;
-      this.executeTargetedAbility('catapult', tx);
     }
 
     // R — Gate Slam: fire whenever any enemy is inside shockwave range
@@ -726,7 +760,11 @@ export class Game {
       const range = ABILITY_BASE.gateslam.range + Math.min(80, this.upgrades.abilities * 14);
       const inRange = liveEnemies.some((e) => e.x - CASTLE_X <= range);
       if (inRange) {
-        this.activateAbility('gateslam', false);
+        if (this.spendAutoGold(AUTO_ABILITY_COSTS.gateslam)) {
+          this.activateAbility('gateslam', false);
+        } else {
+          this.warnLowAutoGold(`AUTO R: ${AUTO_ABILITY_COSTS.gateslam}g`);
+        }
       }
     }
   }
@@ -1893,6 +1931,7 @@ export class Game {
     this.isDrawingBow = false;
     this.spaceAutofire = false;
     this.spaceAutofired = false;
+    this.autoGoldWarnTimer = 0;
     this.phase = 'intermission';
     this.saveRun();
     sound.playVictory();

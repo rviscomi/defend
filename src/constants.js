@@ -603,6 +603,14 @@ export const SIEGE_CONDITIONS = {
   },
 };
 
+export const AUTOFIRE_BOW_COST = 2; // Gold per Spacebar autofire shot (manual shots are free)
+export const AUTO_ABILITY_COSTS = {
+  volley: 10,
+  tar: 8,
+  catapult: 15,
+  gateslam: 12,
+};
+
 export const ABILITY_BASE = {
   volley: { name: 'Fire Volley (Q)', unlockWave: 7, cooldown: 14, arrows: 11, damage: 34 },
   tar: { name: 'Boiling Tar (W)', unlockWave: 10, cooldown: 16, duration: 7.5, dps: 28, slow: 0.45 },

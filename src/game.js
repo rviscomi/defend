@@ -851,10 +851,14 @@ export class Game {
     }
   }
 
-  getMoatRight() {
+  getMoatWidth() {
     const lvl = this.upgrades.moat || 0;
-    if (lvl <= 0) return CASTLE_X;
-    return CASTLE_X + Math.min(180, 90 + lvl * 18);
+    if (lvl <= 0) return 0;
+    return Math.min(340, 100 + lvl * 24);
+  }
+
+  getMoatRight() {
+    return CASTLE_X + this.getMoatWidth();
   }
 
   updateMoat(dt) {

@@ -419,7 +419,7 @@ export class Renderer {
 
     // Spiked Moat in front of the gate
     if (game.upgrades.moat > 0) {
-      const moatW = Math.min(180, 90 + game.upgrades.moat * 18);
+      const moatW = game.getMoatWidth();
       const stakeH = Math.min(18, 9 + game.upgrades.moat * 2);
       ctx.fillStyle = '#6c8ea4';
       ctx.strokeStyle = '#1e1b18';

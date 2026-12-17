@@ -308,9 +308,10 @@ export const UPGRADE_DEFS = [
     desc: (lvl) => {
       const nextSlow = Math.min(70, 28 + (lvl + 1) * 12);
       const nextDps = formatCompact(Math.round(12 * Math.pow(1.28, lvl)));
+      const widens = lvl < 10 ? ' & widens moat' : '';
       return lvl === 0
-        ? `Dig a spiked moat before the gate — slows ground troops (${nextSlow}%) and deals ${nextDps} base DPS.`
-        : `Active: ${Math.min(70, 28 + lvl * 12)}% slow, ${formatCompact(Math.round(12 * Math.pow(1.28, lvl - 1)))} base DPS. Next: ×1.28 compounding DPS (${nextDps}).`;
+        ? `Dig a spiked moat before the gate — slows ground troops (${nextSlow}%), deals ${nextDps} base DPS, and widens each rank.`
+        : `Active: ${Math.min(70, 28 + lvl * 12)}% slow, ${formatCompact(Math.round(12 * Math.pow(1.28, lvl - 1)))} base DPS. Next: ×1.28 compounding DPS (${nextDps})${widens}.`;
     },
   },
   {

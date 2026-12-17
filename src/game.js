@@ -88,9 +88,9 @@ export class Game {
     this.overdrawTimer = 0;
     this.waveSnapshot = null;
 
-    this.activeTool = 'bow'; // bow | grab
+    this.activeTool = 'bow'; // Longbow is always primary; Right-Click handles Grab & Fling
     this.targetingAbility = null; // null | 'volley' | 'catapult'
-    this.focusCatapults = false; // When true, all AI turrets & Tower Archers prioritize Catapults first
+    this.focusTarget = 'auto'; // 'auto' | 'air' | 'drummers' | 'runners' | 'bosses' | 'catapult'
     this.cooldowns = { volley: 0, tar: 0, catapult: 0, gateslam: 0 };
     this.shockwaves = [];
     this.bellWaves = []; // visual gate slam arcs [{ x, y, radius, maxRadius, life, maxLife }]
@@ -548,22 +548,49 @@ export class Game {
     this.callbacks.onHudUpdate(this);
   }
 
-  toggleFocusCatapults() {
-    this.focusCatapults = !this.focusCatapults;
+  setFocusTarget(mode) {
+    const labels = {
+      auto: 'FOCUS: AUTO',
+      air: 'FOCUS: AIR',
+      drummers: 'FOCUS: DRUMMERS',
+      runners: 'FOCUS: FAST THREATS',
+      bosses: 'FOCUS: HEAVY',
+      catapult: 'FOCUS: CATAPULTS',
+    };
+    if (!labels[mode]) return this.focusTarget;
+    if (this.focusTarget === mode) return this.focusTarget;
+    this.focusTarget = mode;
     if (this.phase === 'playing') {
       this.floatingTexts.push(
         new FloatingText(
           CASTLE_X + 10,
           CASTLE_TOP_Y - 58,
-          this.focusCatapults ? 'FOCUS: CATAPULTS' : 'FOCUS: AUTO',
-          this.focusCatapults ? '#a93226' : '#274f7d',
+          labels[mode],
+          mode === 'auto' ? '#274f7d' : '#a93226',
           1.1
         )
       );
     }
     this.saveRun();
     this.callbacks.onHudUpdate(this);
-    return this.focusCatapults;
+    return this.focusTarget;
+  }
+
+  getFocusCandidates(liveEnemies) {
+    if (this.focusTarget === 'auto') return [];
+    const matcher = {
+      air: (e) => e.type === 'glider',
+      drummers: (e) => e.type === 'drummer',
+      runners: (e) => e.type === 'sapper' || e.type === 'climber' || e.type === 'lancer',
+      bosses: (e) => e.type === 'warlord' || e.type === 'juggernaut' || e.type === 'ram',
+      catapult: (e) => e.type === 'catapult',
+    }[this.focusTarget];
+    if (!matcher) return [];
+    let matches = liveEnemies.filter(matcher);
+    if (matches.length === 0 && this.focusTarget === 'drummers') {
+      matches = liveEnemies.filter((e) => e.type === 'archer');
+    }
+    return matches;
   }
 
   updateTowerArchers(dt) {
@@ -604,11 +631,11 @@ export class Game {
       this.towerArcherTimers[i] -= dt * haste;
       if (this.towerArcherTimers[i] <= 0) {
         this.towerArcherTimers[i] = Math.max(0.85, 1.85 - Math.min(0.85, lvl * 0.06)) + Math.random() * 0.25;
-        // If Focus Catapults is active, lock onto the closest live catapult first
-        const catapults = this.focusCatapults ? liveEnemies.filter((e) => e.type === 'catapult') : [];
+        // Respect AI Focus Fire doctrine if matching enemies are on the field
+        const focusPool = this.getFocusCandidates(liveEnemies);
         const target =
-          catapults.length > 0
-            ? catapults.reduce((best, cur) => (cur.x < best.x ? cur : best), catapults[0])
+          focusPool.length > 0
+            ? focusPool.reduce((best, cur) => (cur.x < best.x ? cur : best), focusPool[0])
             : liveEnemies.reduce((best, cur) => {
                 const bonusCur =
                   cur.type === 'sapper' || cur.type === 'climber' || cur.type === 'drummer' || cur.type === 'glider' ? 220 : 0;
@@ -652,30 +679,28 @@ export class Game {
     const liveEnemies = this.enemies.filter((e) => e.state !== 'dead' && e.x < WORLD_W - 15);
     if (liveEnemies.length === 0) return;
 
-    // Prioritize heavy siege targets (or strictly Catapults when Focus Catapults is active)
-    const catapults = this.focusCatapults ? liveEnemies.filter((e) => e.type === 'catapult') : [];
-    const target =
-      catapults.length > 0
-        ? catapults.reduce((best, cur) => (cur.x < best.x ? cur : best), catapults[0])
-        : liveEnemies.reduce((best, cur) => {
-            const prio = (e) =>
-              e.type === 'warlord'
-                ? 520
-                : e.type === 'juggernaut'
-                  ? 460
-                  : e.type === 'ram'
-                    ? 420
-                    : e.type === 'catapult'
-                      ? 360
-                      : e.type === 'drummer'
-                        ? 320
-                        : e.type === 'lancer'
-                          ? 260
-                          : 0;
-            const scCur = prio(cur) - cur.x * 0.25;
-            const scBest = prio(best) - best.x * 0.25;
-            return scCur > scBest ? cur : best;
-          }, liveEnemies[0]);
+    // Prioritize heavy siege targets (or active AI Focus Fire doctrine)
+    const focusPool = this.getFocusCandidates(liveEnemies);
+    const pool = focusPool.length > 0 ? focusPool : liveEnemies;
+    const target = pool.reduce((best, cur) => {
+      const prio = (e) =>
+        e.type === 'warlord'
+          ? 520
+          : e.type === 'juggernaut'
+            ? 460
+            : e.type === 'ram'
+              ? 420
+              : e.type === 'catapult'
+                ? 360
+                : e.type === 'drummer'
+                  ? 320
+                  : e.type === 'lancer'
+                    ? 260
+                    : 0;
+      const scCur = prio(cur) - cur.x * 0.25;
+      const scBest = prio(best) - best.x * 0.25;
+      return scCur > scBest ? cur : best;
+    }, pool[0]);
 
     const originX = CASTLE_X - 38;
     const originY = CASTLE_TOP_Y - 6;
@@ -743,9 +768,9 @@ export class Game {
     this.mortarTimer -= dt * this.getDefenderHaste();
     if (this.mortarTimer <= 0) {
       this.mortarTimer = Math.max(3.4, 7.6 - lvl * 0.55);
-      // Target the densest enemy cluster (or densest Catapult cluster when Focus Catapults is active)
-      const catapults = this.focusCatapults ? liveEnemies.filter((e) => e.type === 'catapult') : [];
-      const candidates = catapults.length > 0 ? catapults : liveEnemies;
+      // Target the densest enemy cluster (prioritizing active AI Focus Fire doctrine when on ground)
+      const focusPool = this.getFocusCandidates(liveEnemies);
+      const candidates = focusPool.length > 0 ? focusPool : liveEnemies;
       let bestTarget = candidates[0];
       let bestNeighbors = -1;
       for (const e of candidates) {
@@ -796,16 +821,16 @@ export class Game {
     this.sunfireTick -= dt * this.getDefenderHaste();
     if (this.sunfireTick <= 0) {
       this.sunfireTick = 0.25;
-      const live = this.enemies
-        .filter((e) => e.state !== 'dead' && e.x <= WORLD_W - 10)
-        .sort((a, b) => {
-          if (this.focusCatapults) {
-            const ac = a.type === 'catapult' ? 1 : 0;
-            const bc = b.type === 'catapult' ? 1 : 0;
-            if (ac !== bc) return bc - ac;
-          }
-          return b.hp - a.hp;
-        });
+      const allLive = this.enemies.filter((e) => e.state !== 'dead' && e.x <= WORLD_W - 10);
+      const focusSet = new Set(this.getFocusCandidates(allLive));
+      const live = allLive.sort((a, b) => {
+        if (focusSet.size > 0) {
+          const af = focusSet.has(a) ? 1 : 0;
+          const bf = focusSet.has(b) ? 1 : 0;
+          if (af !== bf) return bf - af;
+        }
+        return b.hp - a.hp;
+      });
 
       const beamCount = Math.min(3, lvl);
       const dps = 110 * Math.pow(1.3, lvl - 1) * this.getVeteranMultiplier();
@@ -2010,7 +2035,7 @@ export class Game {
         castleHp: Math.max(Math.round(this.castleMaxHp * 0.5), Math.ceil(this.castleHp)),
         gold: this.gold,
         unlimitedGold: this.unlimitedGold,
-        focusCatapults: this.focusCatapults,
+        focusTarget: this.focusTarget,
         score: this.score,
         kills: this.kills,
         headshots: this.headshots,
@@ -2072,7 +2097,7 @@ export class Game {
     this.castleHp = Math.min(this.castleMaxHp, data.castleHp || this.castleMaxHp);
     this.gold = data.gold ?? this.gold;
     this.unlimitedGold = Boolean(data.unlimitedGold);
-    this.focusCatapults = Boolean(data.focusCatapults);
+    this.focusTarget = data.focusTarget || (data.focusCatapults ? 'catapult' : 'auto');
     this.score = data.score ?? 0;
     this.kills = data.kills ?? 0;
     this.headshots = data.headshots ?? 0;

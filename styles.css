@@ -573,6 +573,26 @@ kbd {
   gap: 7px;
 }
 
+.focus-group {
+  gap: 4px;
+}
+
+.dock-group-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+  margin-right: 3px;
+  white-space: nowrap;
+}
+
+.focus-btn {
+  padding: 6px 8px;
+  font-size: 0.79rem;
+  gap: 5px;
+}
+
 .dock-divider {
   width: 1px;
   height: 28px;

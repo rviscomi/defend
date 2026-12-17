@@ -38,8 +38,7 @@ const waveBanner = document.getElementById('wave-banner');
 const waveBannerTitle = document.getElementById('wave-banner-title');
 const waveBannerSub = document.getElementById('wave-banner-sub');
 
-const toolBowBtn = document.getElementById('tool-bow');
-const toolGrabBtn = document.getElementById('tool-grab');
+const focusBtns = Array.from(document.querySelectorAll('.focus-btn'));
 const abilityBtns = {
   volley: document.getElementById('ability-volley'),
   tar: document.getElementById('ability-tar'),
@@ -59,8 +58,6 @@ const cdTexts = {
   gateslam: document.getElementById('cd-text-gateslam'),
 };
 
-const btnFocus = document.getElementById('btn-focus');
-const labelFocus = document.getElementById('label-focus');
 const btnArmory = document.getElementById('btn-armory');
 const armoryDot = document.getElementById('armory-dot');
 const btnNextWave = document.getElementById('btn-next-wave');
@@ -257,14 +254,17 @@ function syncHud(g) {
     cheatWaveInput.placeholder = `W${g.wave}`;
   }
 
-  // Tools & canvas cursor class
-  const showReticle = g.phase === 'playing' && !g.paused && g.activeTool !== 'grab';
-  toolBowBtn.classList.toggle('active', g.activeTool === 'bow' && !g.targetingAbility);
-  toolGrabBtn.classList.toggle('active', g.activeTool === 'grab' && !g.targetingAbility);
+  // Canvas cursor class & AI Focus Fire buttons
+  const showReticle = g.phase === 'playing' && !g.paused && !g.grabbedEnemy;
   canvas.classList.toggle('reticle-active', showReticle);
-  canvas.classList.toggle('tool-grab', g.activeTool === 'grab' && !g.targetingAbility);
   canvas.classList.toggle('grabbing', Boolean(g.grabbedEnemy));
   canvas.classList.toggle('tool-target', Boolean(g.targetingAbility));
+
+  for (const btn of focusBtns) {
+    const active = btn.dataset.focus === g.focusTarget;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-checked', active ? 'true' : 'false');
+  }
 
   // Abilities cooldowns & wave locks
   for (const key of ['volley', 'tar', 'catapult', 'gateslam']) {
@@ -284,10 +284,6 @@ function syncHud(g) {
       abilityBtns[key].title = ABILITY_BASE[key].name;
     }
   }
-
-  btnFocus.classList.toggle('active', g.focusCatapults);
-  btnFocus.setAttribute('aria-pressed', g.focusCatapults ? 'true' : 'false');
-  labelFocus.textContent = g.focusCatapults ? 'Focus: Catapults' : 'Focus: Auto';
 
   armoryDot.hidden = !g.canAffordAnyUpgrade();
   btnNextWave.hidden = g.phase !== 'intermission';
@@ -588,10 +584,6 @@ cheatWarpForm.addEventListener('submit', (e) => {
   syncHud(game);
 });
 
-btnFocus.addEventListener('click', () => {
-  game.toggleFocusCatapults();
-});
-
 btnArmory.addEventListener('click', openArmory);
 
 btnArmoryNext.addEventListener('click', () => {
@@ -625,17 +617,11 @@ btnRestart.addEventListener('click', () => {
   updateHighscoreBanner();
 });
 
-toolBowBtn.addEventListener('click', () => {
-  game.activeTool = 'bow';
-  game.targetingAbility = null;
-  syncHud(game);
-});
-
-toolGrabBtn.addEventListener('click', () => {
-  game.activeTool = 'grab';
-  game.targetingAbility = null;
-  syncHud(game);
-});
+for (const btn of focusBtns) {
+  btn.addEventListener('click', () => {
+    game.setFocusTarget(btn.dataset.focus);
+  });
+}
 
 for (const key of ['volley', 'tar', 'catapult', 'gateslam']) {
   abilityBtns[key].addEventListener('click', () => {
@@ -722,12 +708,9 @@ window.addEventListener('keydown', (e) => {
   }
 
   const k = e.key.toLowerCase();
-  if (k === '1') {
-    game.activeTool = 'bow';
-    game.targetingAbility = null;
-  } else if (k === '2') {
-    game.activeTool = 'grab';
-    game.targetingAbility = null;
+  const focusHotkeys = { 0: 'auto', 1: 'air', 2: 'drummers', 3: 'runners', 4: 'bosses', 5: 'catapult' };
+  if (focusHotkeys[k]) {
+    game.setFocusTarget(focusHotkeys[k]);
   } else if (k === 'q') {
     game.activateAbility('volley', true);
   } else if (k === 'w') {
@@ -736,8 +719,6 @@ window.addEventListener('keydown', (e) => {
     game.activateAbility('catapult', true);
   } else if (k === 'r') {
     game.activateAbility('gateslam', true);
-  } else if (k === 'f') {
-    game.toggleFocusCatapults();
   } else if (k === 'u') {
     openArmory();
   } else if (k === 'p') {

@@ -59,6 +59,8 @@ const cdTexts = {
   gateslam: document.getElementById('cd-text-gateslam'),
 };
 
+const btnFocus = document.getElementById('btn-focus');
+const labelFocus = document.getElementById('label-focus');
 const btnArmory = document.getElementById('btn-armory');
 const armoryDot = document.getElementById('armory-dot');
 const btnNextWave = document.getElementById('btn-next-wave');
@@ -282,6 +284,10 @@ function syncHud(g) {
       abilityBtns[key].title = ABILITY_BASE[key].name;
     }
   }
+
+  btnFocus.classList.toggle('active', g.focusCatapults);
+  btnFocus.setAttribute('aria-pressed', g.focusCatapults ? 'true' : 'false');
+  labelFocus.textContent = g.focusCatapults ? 'Focus: Catapults' : 'Focus: Auto';
 
   armoryDot.hidden = !g.canAffordAnyUpgrade();
   btnNextWave.hidden = g.phase !== 'intermission';
@@ -582,6 +588,10 @@ cheatWarpForm.addEventListener('submit', (e) => {
   syncHud(game);
 });
 
+btnFocus.addEventListener('click', () => {
+  game.toggleFocusCatapults();
+});
+
 btnArmory.addEventListener('click', openArmory);
 
 btnArmoryNext.addEventListener('click', () => {
@@ -726,6 +736,8 @@ window.addEventListener('keydown', (e) => {
     game.activateAbility('catapult', true);
   } else if (k === 'r') {
     game.activateAbility('gateslam', true);
+  } else if (k === 'f') {
+    game.toggleFocusCatapults();
   } else if (k === 'u') {
     openArmory();
   } else if (k === 'p') {

@@ -1,5 +1,6 @@
 // World coordinate system: logical 1200 x 650 (scaled responsively to canvas)
 export const WORLD_W = 1200;
+export const RIGHT_BARRIER_X = WORLD_W - 24; // Hard right-edge clamp so knocked/flung enemies stay targetable
 export const WORLD_H = 650;
 export const GROUND_Y = 555;
 export const CASTLE_X = 185; // Front wall line of the castle

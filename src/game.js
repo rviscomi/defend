@@ -7,6 +7,7 @@ import {
   GRAVITY,
   GROUND_Y,
   PERFECT_OVERDRAW_RANK,
+  RIGHT_BARRIER_X,
   SIEGE_CONDITIONS,
   UPGRADE_DEFS,
   WORLD_W,
@@ -1209,8 +1210,8 @@ export class Game {
         if (e.x < CASTLE_X + 12) {
           e.x = CASTLE_X + 12;
           e.vx = Math.abs(e.vx) * 0.4;
-        } else if (e.x > WORLD_W - 15) {
-          e.x = WORLD_W - 15;
+        } else if (e.x > RIGHT_BARRIER_X) {
+          e.x = RIGHT_BARRIER_X;
           e.vx = -Math.abs(e.vx) * 0.4;
         }
 
@@ -1828,7 +1829,7 @@ export class Game {
 
     if (this.grabbedEnemy) {
       const e = this.grabbedEnemy;
-      e.x = Math.max(CASTLE_X + 18, Math.min(WORLD_W - 18, worldPos.x));
+      e.x = Math.max(CASTLE_X + 18, Math.min(RIGHT_BARRIER_X, worldPos.x));
       e.y = Math.max(40, Math.min(GROUND_Y, worldPos.y + 20));
       const now = performance.now();
       this.grabSamples.push({ x: e.x, y: e.y, t: now });

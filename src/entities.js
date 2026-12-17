@@ -1,4 +1,4 @@
-import { CASTLE_X, CASTLE_TOP_Y, ENEMY_TYPES, GRAVITY, GROUND_Y, WORLD_H, WORLD_W } from './constants.js';
+import { CASTLE_X, CASTLE_TOP_Y, ENEMY_TYPES, GRAVITY, GROUND_Y, RIGHT_BARRIER_X, WORLD_H, WORLD_W } from './constants.js';
 
 let nextId = 1;
 
@@ -97,7 +97,7 @@ export class Enemy {
     this.hp -= amount;
     this.hitFlash = 0.14;
     if (knockbackX && !this.spec.isBoss && this.type !== 'ram' && this.type !== 'catapult' && this.type !== 'juggernaut') {
-      this.x = Math.min(WORLD_W + 40, this.x + knockbackX);
+      this.x = Math.min(RIGHT_BARRIER_X, this.x + knockbackX);
     }
     if (knockbackY && this.canBeGrabbed && this.state !== 'climb') {
       this.state = 'flung';

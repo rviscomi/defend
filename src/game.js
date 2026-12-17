@@ -851,6 +851,12 @@ export class Game {
     }
   }
 
+  getMoatRight() {
+    const lvl = this.upgrades.moat || 0;
+    if (lvl <= 0) return CASTLE_X;
+    return CASTLE_X + Math.min(180, 90 + lvl * 18);
+  }
+
   updateMoat(dt) {
     const lvl = this.upgrades.moat;
     if (lvl <= 0 || this.phase !== 'playing') return;
@@ -860,7 +866,7 @@ export class Game {
     this.moatTick -= 0.35;
 
     const dps = 12 * Math.pow(1.28, lvl - 1) * this.getVeteranMultiplier();
-    const moatRight = CASTLE_X + Math.min(180, 90 + lvl * 18);
+    const moatRight = this.getMoatRight();
     for (const e of this.enemies) {
       if (e.state === 'dead' || e.state === 'grabbed' || e.state === 'flung' || e.state === 'climb' || e.state === 'glide') {
         continue;
@@ -897,6 +903,9 @@ export class Game {
   }
 
   updatePikemen(dt) {
+    const hasMoat = this.upgrades.moat > 0;
+    const moatRight = hasMoat ? this.getMoatRight() : 0;
+
     for (const p of this.pikemen) {
       if (!p.alive) {
         p.respawnTimer -= dt;
@@ -916,14 +925,25 @@ export class Game {
         p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.04 * dt);
       }
 
-      // Find nearest grounded enemy in front of castle
+      // When a Spiked Moat is built, hold the line inside the moat so enemies must wade into the spikes to clash
+      const maxAdvanceX = hasMoat
+        ? Math.max(CASTLE_X + 22, moatRight - (p.isChampion ? 62 : 48))
+        : CASTLE_X + 260;
+      const detectLimitX = hasMoat ? moatRight + 4 : CASTLE_X + 340;
+      const rallyX = hasMoat
+        ? p.isChampion
+          ? Math.max(CASTLE_X + 22, maxAdvanceX - (p.slotIndex - 8) * 18)
+          : CASTLE_X + 22 + (p.slotIndex / 7) * Math.max(0, maxAdvanceX - (CASTLE_X + 22))
+        : p.rallyX;
+
+      // Find nearest grounded enemy in front of castle (or inside the moat)
       let target = null;
       let bestDist = Infinity;
       for (const e of this.enemies) {
         if (e.state === 'dead' || e.state === 'grabbed' || e.state === 'flung' || e.state === 'climb' || e.state === 'glide') {
           continue;
         }
-        if (e.x > CASTLE_X + 340) continue;
+        if (e.x > detectLimitX) continue;
         const d = Math.abs(e.x - p.x);
         if (d < bestDist) {
           bestDist = d;
@@ -959,7 +979,7 @@ export class Game {
           }
         }
       } else {
-        const destX = target ? Math.min(CASTLE_X + 260, target.x - 36) : p.rallyX;
+        const destX = target ? Math.min(maxAdvanceX, target.x - 36) : rallyX;
         const diff = destX - p.x;
         if (Math.abs(diff) > 3) {
           p.x += Math.sign(diff) * Math.min(Math.abs(diff), p.speed * dt);
@@ -1063,7 +1083,7 @@ export class Game {
         this.upgrades.moat > 0 &&
         e.state === 'march' &&
         e.x >= CASTLE_X &&
-        e.x <= CASTLE_X + Math.min(180, 90 + this.upgrades.moat * 18)
+        e.x <= this.getMoatRight()
           ? 1 - Math.min(0.7, 0.28 + this.upgrades.moat * 0.12)
           : 1.0;
       const slowMult = Math.min(e.slowTimer > 0 ? 0.48 : 1.0, moatSlow);

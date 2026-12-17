@@ -349,17 +349,17 @@ export const UPGRADE_DEFS = [
     costScale: 1.65,
     desc: (lvl) => {
       if (lvl === 0) {
-        return 'Mount fire braziers — ignites Tower Archer arrows, boosts Tar & Fire Volley ×1.20/rank, and extends Boiling Tar.';
+        return 'Mount fire braziers — ignites Tower Archers and boosts ALL fire weapons (Archers, Fire Arrows, Mortar, Tar & Volley) ×1.20/rank + longer Tar.';
       }
       const mult = formatMult(Math.pow(1.2, lvl));
       const tarSec = Math.min(12, lvl * 2.5).toFixed(1).replace('.0', '');
-      return `Active: ×${mult} fire dmg (Archers, Tar & Volley), Tar +${tarSec}s. Next: ×1.20 compounding fire dmg.`;
+      return `Active: ×${mult} fire dmg (Archers, Bow, Mortar, Tar & Volley), Tar +${tarSec}s. Next: ×1.20 compounding fire dmg.`;
     },
   },
   {
     id: 'belltower',
     name: 'Dread Belltower',
-    unlockWave: 12,
+    unlockWave: 10,
     maxLevel: 99,
     isRepeatable: true,
     baseCost: 450,
@@ -370,7 +370,8 @@ export const UPGRADE_DEFS = [
         return 'Counters War Drummers: cuts enemy drum healing (-40%), strips rally haste, and tolls a battlefield-wide Dread slow & sonic pulse.';
       }
       const dmg = formatCompact(Math.round(45 * Math.pow(1.24, lvl - 1)));
-      return `Active: -${cut(lvl)}% drum heal, strips rally, ${dmg} base toll dmg (2.5× vs Drummers). Next: -${cut(lvl + 1)}% heal & ×1.24 toll dmg.`;
+      const nextHeal = cut(lvl) >= 95 ? 'max -95% heal' : `-${cut(lvl + 1)}% heal`;
+      return `Active: -${cut(lvl)}% drum heal, strips rally, ${dmg} base toll dmg (2.5× vs Drummers). Next: ${nextHeal} & ×1.24 toll dmg.`;
     },
   },
   {
@@ -408,7 +409,7 @@ export const UPGRADE_DEFS = [
         return `Deploy another armored pikeman (${lvl}/8 phalanx) + ×1.18 HP & dmg/rank. Rank 6 unlocks a Giant Royal Champion!`;
       }
       if (lvl === 5) {
-        return 'Next (Rank 6): Unlocks a towering ROYAL CHAMPION (4× HP, 3.5× AoE cleave dmg, 50% armor) + 6th pikeman!';
+        return 'Next (Rank 6): Unlocks a towering ROYAL CHAMPION (8× HP, 4.4× AoE cleave dmg, 65% armor) + 6th pikeman!';
       }
       if (lvl < 8) {
         return `${lvl}/8 phalanx + 1 Royal Champion active! Rank 10 deploys a 2nd Giant Champion.`;
@@ -430,9 +431,10 @@ export const UPGRADE_DEFS = [
     costScale: 1.6,
     desc: (lvl) => {
       const cd = (l) => (0.5 + (14 - 0.5) * Math.pow(0.88, l)).toFixed(1);
+      const boulders = Math.min(4, 1 + Math.floor(lvl / 4));
       return lvl === 0
-        ? `×1.25 compounding power to Volley, Tar, Catapult & Gate Slam + progressively shorter cooldowns (Volley ${cd(0)}s → ${cd(1)}s).`
-        : `Active: ×${formatMult(Math.pow(1.25, lvl))} power, Volley ${cd(lvl)}s CD. Next: ×1.25 power & ${cd(lvl + 1)}s CD.`;
+        ? `×1.25 compounding power to Volley, Tar, Catapult & Gate Slam + shorter CDs, more arrows/boulders & wider AoE (Volley ${cd(0)}s → ${cd(1)}s).`
+        : `Active: ×${formatMult(Math.pow(1.25, lvl))} power, Volley ${cd(lvl)}s CD, ${boulders} Catapult boulder${boulders > 1 ? 's' : ''}. Next: ×1.25 power & ${cd(lvl + 1)}s CD.`;
     },
   },
   {
@@ -454,12 +456,12 @@ export const UPGRADE_DEFS = [
     unlockWave: 15,
     maxLevel: 99,
     isRepeatable: true,
-    baseCost: 650,
+    baseCost: 340,
     costScale: 1.6,
     desc: (lvl) =>
       lvl === 0
-        ? 'Auto-lob explosive Greek Fire bombs onto the densest enemy cluster.'
-        : `Rank ${lvl} (${formatCompact(Math.round(75 * Math.pow(1.25, lvl - 1)))} base AoE): next rank multiplies bomb dmg ×1.25.`,
+        ? 'Auto-lob explosive Greek Fire bombs onto the densest enemy cluster (boosted by Flaming Braziers).'
+        : `Rank ${lvl} (${formatCompact(Math.round(95 * Math.pow(1.25, lvl - 1)))} base AoE): next rank multiplies bomb dmg ×1.25.`,
   },
   {
     id: 'masons',
@@ -496,7 +498,8 @@ export const UPGRADE_DEFS = [
     baseCost: 300,
     costScale: 1.0,
     isConsumable: true,
-    desc: () => 'Instantly resets all Siege Power cooldowns and boosts defender fire rate +40% for 15s.',
+    combatOnly: true,
+    desc: () => 'Instantly resets all Siege Power cooldowns and boosts defender fire rate +40% for 15s (combat only).',
   },
   {
     id: 'repair',
@@ -514,7 +517,7 @@ export const UPGRADE_DEFS = [
     maxLevel: 99,
     isRepeatable: true,
     baseCost: 1200,
-    costScale: 1.8,
+    costScale: 1.65,
     isLegendary: true,
     desc: (lvl) =>
       lvl === 0
@@ -532,7 +535,7 @@ export const UPGRADE_DEFS = [
     maxLevel: 99,
     isRepeatable: true,
     baseCost: 1600,
-    costScale: 2.15,
+    costScale: 1.75,
     isLegendary: true,
     desc: (lvl) => {
       const dr = (l) => (l <= 0 ? 0 : Math.round((1 - Math.max(0.25, 0.7 * Math.pow(0.85, l - 1))) * 100));
@@ -553,8 +556,9 @@ export const UPGRADE_DEFS = [
     baseCost: 750,
     costScale: 1.0,
     isConsumable: true,
+    combatOnly: true,
     isLegendary: true,
-    desc: () => 'Legendary Barrage: Instantly carpet-bombs the entire battlefield with 18 blazing boulders & fire-bolts.',
+    desc: () => 'Legendary Barrage: Instantly carpet-bombs the entire battlefield with 18 blazing boulders & fire-bolts (scales with Siege Craft & Braziers; combat only).',
   },
 ];
 

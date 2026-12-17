@@ -1247,7 +1247,7 @@ export class Renderer {
       ctx.moveTo(-3 * s, -66 * s);
       ctx.quadraticCurveTo(2 * s, -75 * s, 8 * s, -72 * s);
       ctx.stroke();
-      ctx.fillStyle = Math.sin(game.elapsed * 30) > 0 ? '#ffdd55' : '#ff4422';
+      ctx.fillStyle = this.reducedMotion ? '#ffaa22' : Math.sin(game.elapsed * 30) > 0 ? '#ffdd55' : '#ff4422';
       ctx.beginPath();
       ctx.arc(8 * s, -72 * s, 4, 0, Math.PI * 2);
       ctx.fill();
@@ -1663,16 +1663,16 @@ export class Renderer {
   }
 
   drawParticles(ctx, game) {
+    if (game.particles.length === 0) return;
+    ctx.save();
     for (const pt of game.particles) {
-      const alpha = Math.max(0, pt.life / pt.maxLife);
-      ctx.save();
-      ctx.globalAlpha = alpha;
+      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
       ctx.fillStyle = pt.color;
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
       ctx.fill();
-      ctx.restore();
     }
+    ctx.restore();
   }
 
   drawAimAndTargeting(ctx, game) {

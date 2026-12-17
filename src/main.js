@@ -63,7 +63,9 @@ const cdTexts = {
 const btnArmory = document.getElementById('btn-armory');
 const armoryDot = document.getElementById('armory-dot');
 const btnNextWave = document.getElementById('btn-next-wave');
+const btnGrabMode = document.getElementById('btn-grab-mode');
 const toggleAutoAbilities = document.getElementById('toggle-auto-abilities');
+const btnHelp = document.getElementById('btn-help');
 
 const armoryDialog = document.getElementById('armory-dialog');
 const armoryGold = document.getElementById('armory-gold');
@@ -122,12 +124,22 @@ const game = new Game({
   onGameEnd: showEndDialog,
 });
 
-// Feature-detected polyfill for Invoker Commands (`command` / `commandfor`)
+// Local click fallbacks for Invoker Commands (`command` / `commandfor`) so dialogs work offline & in all browsers
 if (!('commandForElement' in HTMLButtonElement.prototype)) {
-  import('https://esm.run/invokers-polyfill');
+  if (btnHelp) {
+    btnHelp.addEventListener('click', () => {
+      openHelp();
+    });
+  }
+  for (const closeBtn of document.querySelectorAll('button[command="close"][commandfor]')) {
+    closeBtn.addEventListener('click', () => {
+      const target = document.getElementById(closeBtn.getAttribute('commandfor'));
+      if (target && target.open) target.close();
+    });
+  }
 }
 
-// Light-dismiss fallback for browsers lacking <dialog closedby="any">
+// Fallbacks for browsers lacking <dialog closedby="any" | "none">
 if (!('closedBy' in HTMLDialogElement.prototype)) {
   const outside = (e, dialog) => {
     const r = dialog.getBoundingClientRect();
@@ -142,6 +154,16 @@ if (!('closedBy' in HTMLDialogElement.prototype)) {
       if (pressedOutside && outside(e, dialog)) dialog.close();
     });
   }
+  for (const dialog of document.querySelectorAll('dialog[closedby="none"]')) {
+    dialog.addEventListener('cancel', (e) => {
+      e.preventDefault();
+    });
+  }
+}
+
+// Preserve rich HTML tooltips on ability buttons before dynamic HUD sync
+for (const key of ['volley', 'tar', 'catapult', 'gateslam']) {
+  abilityBtns[key].dataset.baseTitle = abilityBtns[key].title || ABILITY_BASE[key].name;
 }
 
 function updateHighscoreBanner() {
@@ -260,13 +282,21 @@ function syncHud(g) {
   // Canvas cursor class & AI Focus Fire buttons
   const showReticle = g.phase === 'playing' && !g.paused && !g.grabbedEnemy;
   canvas.classList.toggle('reticle-active', showReticle);
+  canvas.classList.toggle('tool-grab', g.activeTool === 'grab');
   canvas.classList.toggle('grabbing', Boolean(g.grabbedEnemy));
   canvas.classList.toggle('tool-target', Boolean(g.targetingAbility));
+
+  if (btnGrabMode) {
+    const grabOn = g.activeTool === 'grab';
+    btnGrabMode.classList.toggle('active', grabOn);
+    btnGrabMode.setAttribute('aria-pressed', String(grabOn));
+  }
 
   for (const btn of focusBtns) {
     const active = btn.dataset.focus === g.focusTarget;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    btn.tabIndex = active ? 0 : -1;
   }
 
   // Abilities cooldowns & wave locks
@@ -284,7 +314,7 @@ function syncHud(g) {
       abilityBtns[key].title = `${ABILITY_BASE[key].name} — Unlocks at Wave ${w}`;
     } else {
       cdTexts[key].textContent = cd > 0 ? `${Math.ceil(cd)}s` : '';
-      abilityBtns[key].title = ABILITY_BASE[key].name;
+      abilityBtns[key].title = abilityBtns[key].dataset.baseTitle || ABILITY_BASE[key].name;
     }
   }
 
@@ -297,6 +327,7 @@ function syncHud(g) {
   btnSpeed.setAttribute('aria-label', `Game speed: ${g.gameSpeed}x`);
   labelPause.textContent = g.paused ? 'Resume' : 'Pause';
   btnPause.setAttribute('aria-label', g.paused ? 'Resume game' : 'Pause game');
+  btnPause.setAttribute('aria-pressed', String(Boolean(g.paused)));
 }
 
 const ARMORY_CATEGORIES = {
@@ -306,6 +337,10 @@ const ARMORY_CATEGORIES = {
 };
 
 function renderArmory() {
+  const prevFocus = document.activeElement;
+  const focusUpgradeId = prevFocus?.dataset?.upgradeId || null;
+  const focusAction = prevFocus?.dataset?.action || null;
+
   armoryGold.textContent = game.unlimitedGold ? '∞' : formatCompact(game.gold);
   btnArmoryNext.hidden = game.phase !== 'intermission';
 
@@ -328,7 +363,8 @@ function renderArmory() {
     const maxed = !def.isConsumable && !def.isRepeatable && lvl >= def.maxLevel;
     const cost = game.getUpgradeCost(def.id);
     const fullHp = def.id === 'repair' && game.castleHp >= game.castleMaxHp;
-    const canBuy = unlocked && !maxed && !fullHp && (game.unlimitedGold || game.gold >= cost);
+    const combatLocked = Boolean(def.combatOnly && game.phase !== 'playing');
+    const canBuy = unlocked && !maxed && !fullHp && !combatLocked && (game.unlimitedGold || game.gold >= cost);
 
     const card = document.createElement('div');
     card.className = `upgrade-card${def.isLegendary ? ' legendary' : ''}${unlocked ? '' : ' locked'}`;
@@ -365,6 +401,8 @@ function renderArmory() {
     const buyBtn = document.createElement('button');
     buyBtn.type = 'button';
     buyBtn.className = 'upgrade-buy-btn';
+    buyBtn.dataset.upgradeId = def.id;
+    buyBtn.dataset.action = 'buy';
     buyBtn.disabled = !canBuy;
 
     const actionSpan = document.createElement('span');
@@ -374,9 +412,11 @@ function renderArmory() {
         ? 'Maxed'
         : fullHp
           ? 'Wall Full'
-          : def.isConsumable
-            ? 'Use'
-            : 'Upgrade';
+          : combatLocked
+            ? 'In Combat'
+            : def.isConsumable
+              ? 'Use'
+              : 'Upgrade';
     buyBtn.append(actionSpan);
 
     if (!unlocked || (!maxed && !fullHp)) {
@@ -399,6 +439,8 @@ function renderArmory() {
       const sellBtn = document.createElement('button');
       sellBtn.type = 'button';
       sellBtn.className = 'upgrade-sell-btn';
+      sellBtn.dataset.upgradeId = def.id;
+      sellBtn.dataset.action = 'sell';
       sellBtn.title = `Sell 1 rank for ${formatCompact(sellValue)} gold (75% refund)`;
       sellBtn.textContent = `Sell +${formatCompact(sellValue)}g`;
       sellBtn.addEventListener('click', () => {
@@ -415,6 +457,14 @@ function renderArmory() {
   });
 
   upgradeGrid.replaceChildren(...cards);
+
+  // Restore keyboard focus to the interacted upgrade button if still present
+  if (focusUpgradeId && focusAction && armoryDialog.open) {
+    const nextBtn =
+      upgradeGrid.querySelector(`button[data-upgrade-id="${focusUpgradeId}"][data-action="${focusAction}"]:not(:disabled)`) ||
+      upgradeGrid.querySelector(`button[data-upgrade-id="${focusUpgradeId}"]:not(:disabled)`);
+    if (nextBtn) nextBtn.focus({ preventScroll: true });
+  }
 }
 
 function selectArmoryTab(tabBtn, moveFocus = false) {
@@ -542,7 +592,9 @@ function syncSoundIcons(muted) {
   iconSoundOn.hidden = muted;
   iconSoundOff.hidden = !muted;
   btnSound.setAttribute('aria-label', muted ? 'Unmute sound' : 'Mute sound');
+  btnSound.setAttribute('aria-pressed', String(muted));
 }
+syncSoundIcons(sound.muted);
 
 btnSound.addEventListener('click', () => {
   syncSoundIcons(sound.toggleMute());
@@ -626,14 +678,36 @@ btnEndless.addEventListener('click', () => {
 
 btnRestart.addEventListener('click', () => {
   endDialog.close();
+  game.clearSavedRun();
   titleOverlay.hidden = false;
   game.reset(game.difficulty, true);
   updateHighscoreBanner();
 });
 
-for (const btn of focusBtns) {
+for (let i = 0; i < focusBtns.length; i++) {
+  const btn = focusBtns[i];
   btn.addEventListener('click', () => {
     game.setFocusTarget(btn.dataset.focus);
+  });
+  btn.addEventListener('keydown', (e) => {
+    let next = -1;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (i + 1) % focusBtns.length;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (i - 1 + focusBtns.length) % focusBtns.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = focusBtns.length - 1;
+    if (next !== -1) {
+      e.preventDefault();
+      game.setFocusTarget(focusBtns[next].dataset.focus);
+      focusBtns[next].focus();
+    }
+  });
+}
+
+if (btnGrabMode) {
+  btnGrabMode.addEventListener('click', () => {
+    game.activeTool = game.activeTool === 'grab' ? 'bow' : 'grab';
+    btnGrabMode.blur();
+    syncHud(game);
   });
 }
 
@@ -665,13 +739,13 @@ canvas.addEventListener('pointermove', (e) => {
   game.onPointerMove(pos);
 });
 
-canvas.addEventListener('pointerup', () => {
-  game.onPointerUp();
+canvas.addEventListener('pointerup', (e) => {
+  game.onPointerUp(e.button);
   syncHud(game);
 });
 
 canvas.addEventListener('pointercancel', () => {
-  game.onPointerUp();
+  game.onPointerUp(null);
   syncHud(game);
 });
 
@@ -766,26 +840,36 @@ window.addEventListener('keyup', (e) => {
       if (!game.spaceAutofired || game.bowPower >= 0.48) {
         game.firePlayerBow();
       }
-      game.isDrawingBow = false;
-      game.bowPower = 0.35;
-      game.spaceAutofired = false;
-      syncHud(game);
     }
+    game.isDrawingBow = false;
+    game.bowPower = 0.35;
+    game.spaceAutofired = false;
+    syncHud(game);
   }
 });
 
 window.addEventListener('blur', () => {
-  if (spaceDrawing) {
-    spaceDrawing = false;
-    game.spaceAutofire = false;
-    game.spaceAutofired = false;
-    game.isDrawingBow = false;
-    game.bowPower = 0.35;
+  spaceDrawing = false;
+  game.spaceAutofire = false;
+  game.spaceAutofired = false;
+  game.isDrawingBow = false;
+  game.bowPower = 0.35;
+  if (game.grabbedEnemy) {
+    if (game.grabbedEnemy.state !== 'dead') {
+      game.grabbedEnemy.state = 'flung';
+      game.grabbedEnemy.vx = 0;
+      game.grabbedEnemy.vy = 0;
+    }
+    game.grabbedEnemy = null;
+    game.grabSamples = [];
   }
 });
 
-// Responsive resize + efficient background-aware RAF loop
+// Responsive resize (tracks both window resize AND HUD/dock line-wrap reflows)
 window.addEventListener('resize', () => renderer.resize());
+if (typeof ResizeObserver !== 'undefined' && stageWrap) {
+  new ResizeObserver(() => renderer.resize()).observe(stageWrap);
+}
 renderer.resize();
 
 let rafId = null;

@@ -121,33 +121,34 @@ const CAMPAIGN = [
 const ENDLESS_CONDITIONS = ['bloodMoon', 'headwind', 'ironRain', 'tailwind'];
 
 export function buildWaveSchedule(waveNum, isHardcore) {
+  const safeWave = Math.max(1, Math.floor(Number(waveNum) || 1));
   const speedMult = isHardcore ? 0.9 : 1.0;
   let def;
 
-  if (waveNum <= CAMPAIGN.length) {
-    def = CAMPAIGN[waveNum - 1];
+  if (safeWave <= CAMPAIGN.length) {
+    def = CAMPAIGN[safeWave - 1];
   } else {
-    const extra = waveNum - CAMPAIGN.length;
-    const isBossWave = waveNum % 3 === 0;
-    const pace = Math.max(0.45, 1 - extra * 0.05);
+    const extra = safeWave - CAMPAIGN.length;
+    const isBossWave = safeWave % 3 === 0;
+    const pace = Math.max(0.28, 1 - extra * 0.045);
     const groups = [
-      { type: 'lancer', count: 6 + extra * 2, interval: 1.45 * pace, delay: 0.5 },
-      { type: 'glider', count: 5 + extra * 2, interval: 1.85 * pace, delay: 1.4 },
-      { type: 'juggernaut', count: 3 + Math.floor(extra * 1.4), interval: 3.6 * pace, delay: 1.8 },
-      { type: 'footman', count: 10 + extra * 2, interval: 0.7 * pace, delay: 0.4 },
-      { type: 'shieldbearer', count: 7 + extra * 2, interval: 1.2 * pace, delay: 1.0 },
-      { type: 'drummer', count: 2 + Math.floor(extra / 2), interval: 5.5, delay: 2.5 },
-      { type: 'archer', count: 6 + extra * 2, interval: 1.2 * pace, delay: 3.0 },
-      { type: 'sapper', count: 7 + extra * 2, interval: 1.4 * pace, delay: 4.5 },
-      { type: 'climber', count: 6 + extra * 2, interval: 1.35 * pace, delay: 6.0 },
-      { type: 'ram', count: Math.min(4, 2 + Math.floor(extra / 3)), interval: 6.5 * pace, delay: 3.5 },
-      { type: 'catapult', count: Math.min(4, 2 + Math.floor(extra / 3)), interval: Math.max(4.8, 6.2 * pace), delay: 4.5 },
+      { type: 'lancer', count: Math.min(24, 6 + extra * 2), interval: 1.35 * pace, delay: 0.5 },
+      { type: 'glider', count: Math.min(22, 5 + extra * 2), interval: 1.65 * pace, delay: 1.4 },
+      { type: 'juggernaut', count: Math.min(18, 3 + Math.floor(extra * 1.2)), interval: 3.1 * pace, delay: 1.8 },
+      { type: 'footman', count: Math.min(36, 10 + extra * 2), interval: 0.65 * pace, delay: 0.4 },
+      { type: 'shieldbearer', count: Math.min(26, 7 + extra * 2), interval: 1.1 * pace, delay: 1.0 },
+      { type: 'drummer', count: Math.min(5, 2 + Math.floor(extra / 3)), interval: 5.0 * Math.max(0.6, pace), delay: 2.5 },
+      { type: 'archer', count: Math.min(22, 6 + extra * 2), interval: 1.1 * pace, delay: 3.0 },
+      { type: 'sapper', count: Math.min(24, 7 + extra * 2), interval: 1.25 * pace, delay: 4.5 },
+      { type: 'climber', count: Math.min(22, 6 + extra * 2), interval: 1.25 * pace, delay: 6.0 },
+      { type: 'ram', count: Math.min(4, 2 + Math.floor(extra / 3)), interval: 5.5 * pace, delay: 3.5 },
+      { type: 'catapult', count: Math.min(4, 2 + Math.floor(extra / 3)), interval: Math.max(4.0, 5.5 * pace), delay: 4.5 },
     ];
     if (isBossWave) {
-      groups.push({ type: 'warlord', count: 1 + Math.floor(extra / 3), interval: 6.5, delay: 5.5 });
+      groups.push({ type: 'warlord', count: Math.min(4, 1 + Math.floor(extra / 4)), interval: 5.5, delay: 5.5 });
     }
     def = {
-      title: isBossWave ? `Endless Warlord Wave ${waveNum}` : `Endless Siege ${waveNum}`,
+      title: isBossWave ? `Endless Warlord Wave ${safeWave}` : `Endless Siege ${safeWave}`,
       condition: ENDLESS_CONDITIONS[(extra - 1) % ENDLESS_CONDITIONS.length],
       groups,
     };

@@ -63,7 +63,7 @@
           <span class="stat-value num" id="hud-score">0</span>
         </div>
         <div class="hud-sep" aria-hidden="true"></div>
-        <button type="button" class="icon-btn" id="btn-sound" aria-label="Mute sound" title="Toggle Sound (M)">
+        <button type="button" class="icon-btn" id="btn-sound" aria-label="Mute sound" aria-pressed="false" title="Toggle Sound (M)">
           <svg class="ui-icon" id="icon-sound-on" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3 8h3.5L11 4v12l-4.5-4H3Z"/>
             <path d="M14.5 7.5a4 4 0 0 1 0 5"/>
@@ -88,7 +88,7 @@
           </svg>
           <span id="label-speed" class="num">1×</span>
         </button>
-        <button type="button" class="icon-btn" id="btn-pause" aria-label="Pause game" title="Pause (P)">
+        <button type="button" class="icon-btn" id="btn-pause" aria-label="Pause game" aria-pressed="false" title="Pause (P)">
           <span id="label-pause">Pause</span>
         </button>
         <button type="button" class="icon-btn" id="btn-help" command="show-modal" commandfor="help-dialog" aria-label="Field guide" title="Controls &amp; Enemies (?)">
@@ -234,6 +234,12 @@
       <div class="dock-divider" aria-hidden="true"></div>
 
       <div class="dock-section dock-right">
+        <button type="button" class="tool-btn grab-toggle-btn" id="btn-grab-mode" aria-pressed="false" title="Toggle Grab &amp; Fling mode for touch/single-button play">
+          <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6.5 10V5.5a1 1 0 0 1 2 0V9m0-4.5a1 1 0 0 1 2 0V9m0-4a1 1 0 0 1 2 0V10m0-3.5a1 1 0 0 1 2 0V12a4.5 4.5 0 0 1-4.5 4.5H9A4.5 4.5 0 0 1 4.5 12v-2a1 1 0 0 1 2 0"/>
+          </svg>
+          <span class="tool-name">Grab</span>
+        </button>
         <button type="button" class="armory-btn" id="btn-armory" title="Open Armory &amp; Upgrades (U)">
           <span class="hotkey">U</span>
           <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -241,7 +247,7 @@
             <path d="M11 6 4 13l3 3 7-7"/>
           </svg>
           <span class="tool-name">Armory</span>
-          <span class="badge-dot" id="armory-dot" hidden></span>
+          <span class="badge-dot" id="armory-dot" aria-label="Upgrades available" hidden></span>
         </button>
         <button type="button" class="next-wave-btn" id="btn-next-wave" hidden>
           Next Wave
@@ -257,7 +263,7 @@
   <dialog id="armory-dialog" class="sketch-dialog" aria-labelledby="armory-title" closedby="any">
     <div class="dialog-header">
       <div>
-        <h1 id="armory-title">Quartermaster's Armory</h1>
+        <h2 id="armory-title" class="dialog-heading">Quartermaster's Armory</h2>
         <p class="dialog-sub" id="armory-wave-summary">Spend gold to fortify your defenses before the next assault.</p>
       </div>
       <div class="armory-treasury">
@@ -269,11 +275,11 @@
       </div>
     </div>
 
-    <div class="armory-tabs" role="tablist" focusgroup="tablist nomemory" aria-label="Armory categories">
-      <button type="button" role="tab" class="armory-tab" id="tab-all" data-tab="all" aria-selected="true" tabindex="0" focusgroupstart>All</button>
-      <button type="button" role="tab" class="armory-tab" id="tab-offense" data-tab="offense" aria-selected="false" tabindex="-1">Offense &amp; Turrets</button>
-      <button type="button" role="tab" class="armory-tab" id="tab-castle" data-tab="castle" aria-selected="false" tabindex="-1">Castle &amp; Garrison</button>
-      <button type="button" role="tab" class="armory-tab" id="tab-relics" data-tab="relics" aria-selected="false" tabindex="-1">Relics &amp; Supplies</button>
+    <div class="armory-tabs" role="tablist" aria-label="Armory categories">
+      <button type="button" role="tab" class="armory-tab" id="tab-all" data-tab="all" aria-controls="upgrade-grid" aria-selected="true" tabindex="0">All</button>
+      <button type="button" role="tab" class="armory-tab" id="tab-offense" data-tab="offense" aria-controls="upgrade-grid" aria-selected="false" tabindex="-1">Offense &amp; Turrets</button>
+      <button type="button" role="tab" class="armory-tab" id="tab-castle" data-tab="castle" aria-controls="upgrade-grid" aria-selected="false" tabindex="-1">Castle &amp; Garrison</button>
+      <button type="button" role="tab" class="armory-tab" id="tab-relics" data-tab="relics" aria-controls="upgrade-grid" aria-selected="false" tabindex="-1">Relics &amp; Supplies</button>
     </div>
 
     <div class="upgrade-ledger" id="upgrade-grid" role="tabpanel" aria-labelledby="tab-all"></div>
@@ -287,7 +293,7 @@
   <!-- Help / Field Guide Modal -->
   <dialog id="help-dialog" class="sketch-dialog" aria-labelledby="help-title" closedby="any">
     <div class="dialog-header">
-      <h1 id="help-title">Commander's Field Guide</h1>
+      <h2 id="help-title" class="dialog-heading">Commander's Field Guide</h2>
       <button type="button" class="icon-btn" command="close" commandfor="help-dialog" aria-label="Close guide">
         <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
           <path d="m5 5 10 10m0-10L5 15"/>
@@ -296,7 +302,7 @@
     </div>
     <div class="help-body">
       <section class="help-section">
-        <h2>Controls</h2>
+        <h3>Controls</h3>
         <ul>
           <li><strong>Longbow (Left-Hold or <kbd>Space</kbd>):</strong> Point at any target to aim. Release during the gold <strong>Overdraw</strong> flash for an explosive piercing fire-bolt, or hold <kbd>Space</kbd> to <strong>autofire</strong> (guaranteed Perfect Overdraw at Sharpshooter's Eye Rank 5). Aim for the <strong>head</strong> for 2.2× Crits.</li>
           <li><strong>Grab &amp; Fling (Right-Click Drag):</strong> Pick up light stick invaders off the field and hurl them skyward for fall &amp; splash damage.</li>
@@ -310,7 +316,7 @@
         </ul>
       </section>
       <section class="help-section">
-        <h2>Enemy Intel</h2>
+        <h3>Enemy Intel</h3>
         <dl class="enemy-intel-list">
           <div><dt>Footman</dt><dd>Fast swordsman. Easy to headshot or fling.</dd></div>
           <div><dt>Shieldbearer</dt><dd>Blocks flat arrows. Arc shots overhead or shatter with Catapult &amp; Tar.</dd></div>
@@ -335,7 +341,7 @@
   <!-- Game Over / Victory Modal -->
   <dialog id="end-dialog" class="sketch-dialog end-dialog" aria-labelledby="end-title" closedby="none">
     <div class="end-status" id="end-badge">Keep Fallen</div>
-    <h1 id="end-title">Defeat at Wave 4</h1>
+    <h2 id="end-title" class="dialog-heading">Defeat at Wave 4</h2>
     <p class="end-message" id="end-message">The ink legions breached your battlements.</p>
 
     <div class="end-stats num" id="end-stats"></div>

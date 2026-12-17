@@ -9,11 +9,12 @@ export class Enemy {
     this.type = type;
     this.spec = spec;
 
-    // Scale HP & damage steeply across waves, with aggressive exponential scaling in Endless (Wave 11+)
+    // Scale HP, damage, and gold across waves with balanced Endless (Wave 11+) progression
     const campaignScale = 1 + Math.max(0, Math.min(waveNum, 10) - 1) * 0.17;
     const endlessExtra = Math.max(0, waveNum - 10);
-    const endlessHpMult = endlessExtra > 0 ? Math.pow(1.24, endlessExtra) : 1.0;
-    const endlessDmgMult = endlessExtra > 0 ? Math.pow(1.1, endlessExtra) : 1.0;
+    const endlessHpMult = endlessExtra > 0 ? Math.pow(1.17, endlessExtra) : 1.0;
+    const endlessDmgMult = endlessExtra > 0 ? Math.pow(1.13, endlessExtra) : 1.0;
+    const endlessGoldMult = endlessExtra > 0 ? Math.pow(1.12, endlessExtra) : 1.0;
     const endlessSpdMult = Math.min(1.45, 1 + endlessExtra * 0.03);
     const waveScale = campaignScale * endlessHpMult;
     const diffHp = isHardcore ? 1.2 : 1.0;
@@ -35,7 +36,7 @@ export class Enemy {
     } else {
       this.range = spec.range + (Math.random() - 0.5) * 10;
     }
-    this.gold = isHardcore ? Math.max(5, Math.round(spec.gold * 0.8)) : spec.gold;
+    this.gold = Math.max(5, Math.round(spec.gold * endlessGoldMult * (isHardcore ? 0.8 : 1.0)));
     this.score = isHardcore ? Math.round(spec.score * 1.5) : spec.score;
 
     this.x = WORLD_W + 30 + Math.random() * 35;
@@ -50,8 +51,10 @@ export class Enemy {
     this.swingAnim = 0;
     this.hitFlash = 0;
     this.burnTimer = 0;
+    this.burnDps = 0;
     this.slowTimer = 0;
     this.ralliedTimer = 0;
+    this.rallyImmuneTimer = 0;
     this.peakAirY = GROUND_Y;
 
     // Ragdoll / death properties
@@ -130,9 +133,9 @@ export class Pikeman {
     this.rallyX = isChampion ? CASTLE_X + 210 + (slotIndex - 8) * 34 : CASTLE_X + 38 + slotIndex * 22;
     this.x = CASTLE_X + 12;
     this.y = GROUND_Y;
-    this.maxHp = isChampion ? 600 : 150;
+    this.maxHp = isChampion ? 1200 : 150;
     this.hp = this.maxHp;
-    this.damage = isChampion ? 90 : 26;
+    this.damage = isChampion ? 115 : 26;
     this.speed = isChampion ? 84 : 96;
     this.attackRate = isChampion ? 1.05 : 0.78;
     this.attackTimer = 0;
@@ -159,6 +162,8 @@ export class Projectile {
     this.id = nextId++;
     this.x = x;
     this.y = y;
+    this.prevX = x;
+    this.prevY = y;
     this.vx = vx;
     this.vy = vy;
     this.damage = damage;
@@ -189,6 +194,8 @@ export class Projectile {
       this.vx += windAccel * dt;
     }
 
+    this.prevX = this.x;
+    this.prevY = this.y;
     this.vy += GRAVITY * dt;
     this.x += this.vx * dt;
     this.y += this.vy * dt;
@@ -227,6 +234,8 @@ export class Particle {
   constructor({ x, y, vx, vy, size = 3, color = '#1e1b18', life = 0.6, gravity = 550, shape = 'dot' }) {
     this.x = x;
     this.y = y;
+    this.prevX = x;
+    this.prevY = y;
     this.vx = vx;
     this.vy = vy;
     this.size = size;

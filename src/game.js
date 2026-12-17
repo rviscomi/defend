@@ -639,10 +639,12 @@ export class Game {
     const focusAll = this.getFocusCandidates(liveEnemies);
     const focusGround = this.getFocusCandidates(grounded);
 
-    // Q — Fire Volley: drop on densest enemy cluster (respecting Focus Fire)
+    const cursorOnField = this.pointerWorld && this.pointerWorld.x > CASTLE_X + 20;
+
+    // Q — Fire Volley: fire at cursor when on the battlefield, else densest cluster
     if (this.isAbilityUnlocked('volley') && this.cooldowns.volley <= 0) {
       const pool = focusAll.length > 0 ? focusAll : liveEnemies;
-      const tx = this.pickClusterTargetX(pool, liveEnemies, 105);
+      const tx = cursorOnField ? this.pointerWorld.x : this.pickClusterTargetX(pool, liveEnemies, 105);
       if (this.targetingAbility === 'volley') this.targetingAbility = null;
       this.executeTargetedAbility('volley', tx);
     }
@@ -655,14 +657,19 @@ export class Game {
       }
     }
 
-    // E — Catapult Boulder: smash priority/heavy grounded targets or densest cluster
-    if (this.isAbilityUnlocked('catapult') && this.cooldowns.catapult <= 0 && grounded.length > 0) {
-      const pool = focusGround.length > 0 ? focusGround : grounded;
-      const heavies = pool.filter(
-        (e) => e.type === 'catapult' || e.type === 'warlord' || e.type === 'juggernaut' || e.type === 'ram'
-      );
-      const targetPool = heavies.length > 0 ? heavies : pool;
-      const tx = this.pickClusterTargetX(targetPool, grounded, 115);
+    // E — Catapult Boulder: fire at cursor when on the battlefield, else priority/heavy cluster
+    if (this.isAbilityUnlocked('catapult') && this.cooldowns.catapult <= 0 && (cursorOnField || grounded.length > 0)) {
+      let tx;
+      if (cursorOnField) {
+        tx = this.pointerWorld.x;
+      } else {
+        const pool = focusGround.length > 0 ? focusGround : grounded;
+        const heavies = pool.filter(
+          (e) => e.type === 'catapult' || e.type === 'warlord' || e.type === 'juggernaut' || e.type === 'ram'
+        );
+        const targetPool = heavies.length > 0 ? heavies : pool;
+        tx = this.pickClusterTargetX(targetPool, grounded, 115);
+      }
       if (this.targetingAbility === 'catapult') this.targetingAbility = null;
       this.executeTargetedAbility('catapult', tx);
     }

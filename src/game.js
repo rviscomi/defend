@@ -18,6 +18,7 @@ import { buildWaveSchedule } from './waves.js';
 
 const STORAGE_KEY = 'stick_bastion_records_v1';
 const SAVE_KEY = 'stick_bastion_save_v1';
+export const GAME_SPEED_STEPS = [1, 2, 4, 8];
 
 export class Game {
   constructor(callbacks) {
@@ -94,6 +95,7 @@ export class Game {
     this.targetingAbility = null; // null | 'volley' | 'catapult'
     this.focusTarget = 'auto'; // 'auto' | 'air' | 'drummers' | 'runners' | 'bosses' | 'catapult'
     this.autoAbilities = false;
+    this.gameSpeed = 1;
     this.cooldowns = { volley: 0, tar: 0, catapult: 0, gateslam: 0 };
     this.shockwaves = [];
     this.bellWaves = []; // visual gate slam arcs [{ x, y, radius, maxRadius, life, maxLife }]
@@ -471,7 +473,22 @@ export class Game {
       return;
     }
 
-    const step = Math.min(dt, 0.05);
+    const baseDt = Math.min(dt, 0.05);
+    const speed = this.phase === 'playing' ? this.gameSpeed : 1;
+    const totalDt = baseDt * speed;
+    const maxSubStep = 1 / 60;
+    const steps = Math.max(1, Math.ceil(totalDt / maxSubStep));
+    const subDt = totalDt / steps;
+
+    for (let i = 0; i < steps; i++) {
+      if (i > 0 && this.phase !== 'playing') break;
+      this._updateStep(subDt);
+    }
+
+    this.callbacks.onHudUpdate(this);
+  }
+
+  _updateStep(step) {
     this.elapsed += step;
 
     if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - step);
@@ -564,8 +581,26 @@ export class Game {
         this.handleWaveCleared();
       }
     }
+  }
 
+  setGameSpeed(speed) {
+    const next = GAME_SPEED_STEPS.includes(speed) ? speed : 1;
+    if (this.gameSpeed === next) return this.gameSpeed;
+    this.gameSpeed = next;
+    if (this.phase === 'playing') {
+      this.floatingTexts.push(
+        new FloatingText(CASTLE_X + 110, CASTLE_TOP_Y - 12, `SPEED: ${next}×`, next > 1 ? '#a66f14' : '#594f44', 0.95)
+      );
+    }
+    this.saveRun();
     this.callbacks.onHudUpdate(this);
+    return this.gameSpeed;
+  }
+
+  cycleGameSpeed() {
+    const idx = GAME_SPEED_STEPS.indexOf(this.gameSpeed);
+    const next = GAME_SPEED_STEPS[(idx + 1) % GAME_SPEED_STEPS.length];
+    return this.setGameSpeed(next);
   }
 
   setFocusTarget(mode) {
@@ -2149,6 +2184,7 @@ export class Game {
         unlimitedGold: this.unlimitedGold,
         focusTarget: this.focusTarget,
         autoAbilities: this.autoAbilities,
+        gameSpeed: this.gameSpeed,
         score: this.score,
         kills: this.kills,
         headshots: this.headshots,
@@ -2212,6 +2248,7 @@ export class Game {
     this.unlimitedGold = Boolean(data.unlimitedGold);
     this.focusTarget = data.focusTarget || (data.focusCatapults ? 'catapult' : 'auto');
     this.autoAbilities = Boolean(data.autoAbilities);
+    this.gameSpeed = GAME_SPEED_STEPS.includes(data.gameSpeed) ? data.gameSpeed : 1;
     this.score = data.score ?? 0;
     this.kills = data.kills ?? 0;
     this.headshots = data.headshots ?? 0;

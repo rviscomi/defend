@@ -24,6 +24,8 @@ const btnSound = document.getElementById('btn-sound');
 const iconSoundOn = document.getElementById('icon-sound-on');
 const iconSoundOff = document.getElementById('icon-sound-off');
 const btnShake = document.getElementById('btn-shake');
+const btnSpeed = document.getElementById('btn-speed');
+const labelSpeed = document.getElementById('label-speed');
 const btnPause = document.getElementById('btn-pause');
 const labelPause = document.getElementById('label-pause');
 const armoryTabBtns = Array.from(document.querySelectorAll('.armory-tab'));
@@ -290,6 +292,9 @@ function syncHud(g) {
 
   armoryDot.hidden = !g.canAffordAnyUpgrade();
   btnNextWave.hidden = g.phase !== 'intermission';
+  labelSpeed.textContent = `${g.gameSpeed}×`;
+  btnSpeed.classList.toggle('active', g.gameSpeed > 1);
+  btnSpeed.setAttribute('aria-label', `Game speed: ${g.gameSpeed}x`);
   labelPause.textContent = g.paused ? 'Resume' : 'Pause';
   btnPause.setAttribute('aria-label', g.paused ? 'Resume game' : 'Pause game');
 }
@@ -558,6 +563,12 @@ btnShake.addEventListener('click', () => {
   syncShakeButton();
 });
 
+btnSpeed.addEventListener('click', () => {
+  game.cycleGameSpeed();
+  btnSpeed.blur();
+  syncHud(game);
+});
+
 btnPause.addEventListener('click', () => {
   if (game.phase !== 'playing') return;
   game.paused = !game.paused;
@@ -733,6 +744,8 @@ window.addEventListener('keydown', (e) => {
     game.activateAbility('gateslam', true);
   } else if (k === 'u') {
     openArmory();
+  } else if (k === 'f') {
+    game.cycleGameSpeed();
   } else if (k === 'p') {
     if (game.phase === 'playing') game.paused = !game.paused;
   } else if (k === 'm') {

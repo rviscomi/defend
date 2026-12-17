@@ -318,6 +318,18 @@ button:focus-visible {
   text-decoration: line-through;
 }
 
+.speed-btn.active {
+  background: var(--ink);
+  color: var(--paper-elevated);
+  border-color: var(--ink);
+}
+
+.speed-btn.active:hover {
+  background: #362f28;
+  color: var(--paper-elevated);
+  border-color: #362f28;
+}
+
 .primary-btn {
   padding: 10px 20px;
   background: var(--ink);

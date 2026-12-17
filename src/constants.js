@@ -246,6 +246,8 @@ export const ENEMY_TYPES = {
   },
 };
 
+export const PERFECT_OVERDRAW_RANK = 5;
+
 export const UPGRADE_DEFS = [
   {
     id: 'bowPower',
@@ -282,9 +284,16 @@ export const UPGRADE_DEFS = [
     desc: (lvl) => {
       const curHs = formatMult(2.2 * Math.pow(1.15, lvl));
       const nextHs = formatMult(2.2 * Math.pow(1.15, lvl + 1));
-      return lvl === 0
-        ? `Rewards manual aim: ×1.15 compounding Headshots (${curHs}× → ${nextHs}×), wider Overdraw sweet spot, and +8% Combo bounty per rank.`
-        : `Active: ${curHs}× Headshots, +${lvl * 8}% Combo bounty. Next: ×1.15 compounding Headshots (${nextHs}×) & wider Overdraw window.`;
+      if (lvl === 0) {
+        return `×1.15 compounding Headshots (${curHs}× → ${nextHs}×), wider Overdraw window, +8% Combo bounty. Rank ${PERFECT_OVERDRAW_RANK} unlocks Guaranteed Perfect Overdraw!`;
+      }
+      if (lvl === PERFECT_OVERDRAW_RANK - 1) {
+        return `Active: ${curHs}× Headshots, +${lvl * 8}% Combo bounty. Next: Guaranteed Perfect Overdraw on every full draw & Spacebar autofire!`;
+      }
+      if (lvl >= PERFECT_OVERDRAW_RANK) {
+        return `Active: ${curHs}× Headshots, Perfect Overdraw, +${lvl * 8}% Combo bounty. Next: ×1.15 compounding Headshots (${nextHs}×).`;
+      }
+      return `Active: ${curHs}× Headshots, +${lvl * 8}% Combo bounty. Next: ×1.15 Headshots (${nextHs}×) & wider Overdraw (Perfect Overdraw at Rank ${PERFECT_OVERDRAW_RANK}).`;
     },
   },
   {

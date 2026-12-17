@@ -6,6 +6,7 @@ import {
   formatCompact,
   GRAVITY,
   GROUND_Y,
+  PERFECT_OVERDRAW_RANK,
   SIEGE_CONDITIONS,
   UPGRADE_DEFS,
   WORLD_W,
@@ -91,6 +92,7 @@ export class Game {
     this.activeTool = 'bow'; // Longbow is always primary; Right-Click handles Grab & Fling
     this.targetingAbility = null; // null | 'volley' | 'catapult'
     this.focusTarget = 'auto'; // 'auto' | 'air' | 'drummers' | 'runners' | 'bosses' | 'catapult'
+    this.autoAbilities = false;
     this.cooldowns = { volley: 0, tar: 0, catapult: 0, gateslam: 0 };
     this.shockwaves = [];
     this.bellWaves = []; // visual gate slam arcs [{ x, y, radius, maxRadius, life, maxLife }]
@@ -100,6 +102,8 @@ export class Game {
     this.bowAimAngle = -0.25;
     this.isDrawingBow = false;
     this.bowPower = 0.35;
+    this.spaceAutofire = false;
+    this.spaceAutofired = false;
 
     // Grab & fling state
     this.grabbedEnemy = null;
@@ -177,9 +181,15 @@ export class Game {
     return this.warhornTimer > 0 ? 1.4 : 1.0;
   }
 
+  hasGuaranteedOverdraw() {
+    return (this.upgrades.sharpshooter || 0) >= PERFECT_OVERDRAW_RANK;
+  }
+
   isOverdrawSweetSpot() {
+    if (!this.isDrawingBow || this.bowPower < 0.96) return false;
+    if (this.hasGuaranteedOverdraw()) return true;
     const windowSec = 0.45 + Math.min(0.8, (this.upgrades.sharpshooter || 0) * 0.08);
-    return this.isDrawingBow && this.bowPower >= 0.96 && this.overdrawTimer > 0 && this.overdrawTimer <= windowSec;
+    return this.overdrawTimer > 0 && this.overdrawTimer <= windowSec;
   }
 
   getHeadshotMultiplier() {
@@ -400,6 +410,8 @@ export class Game {
     this.floatingTexts = [];
     this.grabbedEnemy = null;
     this.isDrawingBow = false;
+    this.spaceAutofire = false;
+    this.spaceAutofired = false;
     this.combo = 0;
     this.comboTimer = 0;
     this.warhornTimer = 0;
@@ -484,7 +496,7 @@ export class Game {
       this.warhornTimer = Math.max(0, this.warhornTimer - step);
     }
 
-    // Bow draw charging + Overdraw sweet spot
+    // Bow draw charging + Overdraw sweet spot + Spacebar autofire
     if (this.isDrawingBow) {
       const chargeRate = (1.15 + this.upgrades.bowPower * 0.14) * this.getDefenderHaste();
       this.bowPower = Math.min(1, this.bowPower + step * chargeRate);
@@ -492,6 +504,12 @@ export class Game {
         this.overdrawTimer += step;
       }
       this.updateBowAim(this.pointerWorld);
+      if (this.spaceAutofire && this.phase === 'playing' && this.bowPower >= 1) {
+        this.firePlayerBow({ fromAutofire: true });
+        this.spaceAutofired = true;
+        this.bowPower = 0.36;
+        this.overdrawTimer = 0;
+      }
     } else {
       this.overdrawTimer = 0;
     }
@@ -524,6 +542,7 @@ export class Game {
       }
     }
 
+    this.updateAutoAbilities();
     this.updateTowerArchers(step);
     this.updateBallista(step);
     this.updateMortar(step);
@@ -574,6 +593,88 @@ export class Game {
     this.saveRun();
     this.callbacks.onHudUpdate(this);
     return this.focusTarget;
+  }
+
+  setAutoAbilities(enabled) {
+    const next = Boolean(enabled);
+    if (this.autoAbilities === next) return this.autoAbilities;
+    this.autoAbilities = next;
+    if (next) {
+      this.targetingAbility = null;
+    }
+    if (this.phase === 'playing') {
+      this.floatingTexts.push(
+        new FloatingText(CASTLE_X + 125, CASTLE_TOP_Y - 12, next ? 'AUTO QWER: ON' : 'AUTO QWER: OFF', next ? '#a66f14' : '#594f44', 0.95)
+      );
+    }
+    this.saveRun();
+    this.callbacks.onHudUpdate(this);
+    return this.autoAbilities;
+  }
+
+  pickClusterTargetX(candidates, allEnemies, radius = 100) {
+    let best = candidates[0];
+    let bestNeighbors = -1;
+    for (const e of candidates) {
+      let count = 0;
+      for (const other of allEnemies) {
+        if (Math.abs(other.x - e.x) <= radius) count++;
+      }
+      if (count > bestNeighbors) {
+        bestNeighbors = count;
+        best = e;
+      }
+    }
+    const leadX = best.state === 'march' ? best.speed * 0.45 : 0;
+    return Math.max(CASTLE_X + 55, Math.min(WORLD_W - 25, best.x - leadX));
+  }
+
+  updateAutoAbilities() {
+    if (!this.autoAbilities || this.phase !== 'playing' || this.paused) return;
+
+    const liveEnemies = this.enemies.filter((e) => e.state !== 'dead' && e.x < WORLD_W - 12);
+    if (liveEnemies.length === 0) return;
+
+    const grounded = liveEnemies.filter((e) => e.state !== 'glide' && e.state !== 'flung' && e.state !== 'grabbed');
+    const focusAll = this.getFocusCandidates(liveEnemies);
+    const focusGround = this.getFocusCandidates(grounded);
+
+    // Q — Fire Volley: drop on densest enemy cluster (respecting Focus Fire)
+    if (this.isAbilityUnlocked('volley') && this.cooldowns.volley <= 0) {
+      const pool = focusAll.length > 0 ? focusAll : liveEnemies;
+      const tx = this.pickClusterTargetX(pool, liveEnemies, 105);
+      if (this.targetingAbility === 'volley') this.targetingAbility = null;
+      this.executeTargetedAbility('volley', tx);
+    }
+
+    // W — Boiling Tar: deploy when grounded enemies approach the gate zone
+    if (this.isAbilityUnlocked('tar') && this.cooldowns.tar <= 0) {
+      const nearGate = grounded.some((e) => e.x <= CASTLE_X + 280);
+      if (nearGate) {
+        this.activateAbility('tar', false);
+      }
+    }
+
+    // E — Catapult Boulder: smash priority/heavy grounded targets or densest cluster
+    if (this.isAbilityUnlocked('catapult') && this.cooldowns.catapult <= 0 && grounded.length > 0) {
+      const pool = focusGround.length > 0 ? focusGround : grounded;
+      const heavies = pool.filter(
+        (e) => e.type === 'catapult' || e.type === 'warlord' || e.type === 'juggernaut' || e.type === 'ram'
+      );
+      const targetPool = heavies.length > 0 ? heavies : pool;
+      const tx = this.pickClusterTargetX(targetPool, grounded, 115);
+      if (this.targetingAbility === 'catapult') this.targetingAbility = null;
+      this.executeTargetedAbility('catapult', tx);
+    }
+
+    // R — Gate Slam: fire whenever any enemy is inside shockwave range
+    if (this.isAbilityUnlocked('gateslam') && this.cooldowns.gateslam <= 0) {
+      const range = ABILITY_BASE.gateslam.range + Math.min(80, this.upgrades.abilities * 14);
+      const inRange = liveEnemies.some((e) => e.x - CASTLE_X <= range);
+      if (inRange) {
+        this.activateAbility('gateslam', false);
+      }
+    }
   }
 
   getFocusCandidates(liveEnemies) {
@@ -1669,6 +1770,9 @@ export class Game {
       return;
     }
 
+    this.isDrawingBow = false;
+    this.spaceAutofire = false;
+    this.spaceAutofired = false;
     this.phase = 'intermission';
     this.saveRun();
     sound.playVictory();
@@ -1750,7 +1854,7 @@ export class Game {
       return;
     }
 
-    if (this.isDrawingBow) {
+    if (this.isDrawingBow && !this.spaceAutofire) {
       this.firePlayerBow();
       this.isDrawingBow = false;
       this.bowPower = 0.35;
@@ -1788,10 +1892,10 @@ export class Game {
     this.bowAimAngle = Math.max(-1.25, Math.min(1.46, angle));
   }
 
-  firePlayerBow() {
+  firePlayerBow({ fromAutofire = false } = {}) {
     const origin = this.getBowOrigin();
     const { vx, vy } = this.getBowLaunchVelocity();
-    const isOverdraw = this.isOverdrawSweetSpot();
+    const isOverdraw = fromAutofire ? this.hasGuaranteedOverdraw() : this.isOverdrawSweetSpot();
     const powerMult = (0.65 + this.bowPower * 0.65) * (isOverdraw ? 1.35 : 1.0);
     const baseDmg = 30 * Math.pow(1.22, this.upgrades.bowPower) * this.getVeteranMultiplier();
     const dmg = Math.round(baseDmg * powerMult);
@@ -2036,6 +2140,7 @@ export class Game {
         gold: this.gold,
         unlimitedGold: this.unlimitedGold,
         focusTarget: this.focusTarget,
+        autoAbilities: this.autoAbilities,
         score: this.score,
         kills: this.kills,
         headshots: this.headshots,
@@ -2098,6 +2203,7 @@ export class Game {
     this.gold = data.gold ?? this.gold;
     this.unlimitedGold = Boolean(data.unlimitedGold);
     this.focusTarget = data.focusTarget || (data.focusCatapults ? 'catapult' : 'auto');
+    this.autoAbilities = Boolean(data.autoAbilities);
     this.score = data.score ?? 0;
     this.kills = data.kills ?? 0;
     this.headshots = data.headshots ?? 0;

@@ -511,6 +511,15 @@ export const UPGRADE_DEFS = [
     desc: () => 'Immediately restores 25% of Max Castle Wall HP (minimum 140 HP).',
   },
   {
+    id: 'healDefenders',
+    name: 'Healing Ward',
+    maxLevel: 99,
+    baseCost: 45,
+    costScale: 1.0,
+    isConsumable: true,
+    desc: () => 'Magic healing pulse: immediately restores 50% of Max HP to all living Pikemen, Champions & Tower Archers.',
+  },
+  {
     id: 'sunfire',
     name: 'Sunfire Obelisk',
     unlockWave: 22,

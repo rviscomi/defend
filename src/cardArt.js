@@ -668,6 +668,35 @@ const SCENES = {
     drawSparks(ctx, 146, 54, '#2a6b43', 7);
   },
 
+  healDefenders(ctx) {
+    drawBackdrop(ctx);
+    // Shimmering teal/gold healing aura halo over defenders
+    ctx.save();
+    ctx.strokeStyle = 'rgba(46, 168, 155, 0.75)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(124, 66, 36, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(233, 178, 59, 0.65)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(124, 66, 46, 0, Math.PI * 2);
+    ctx.stroke();
+    // Stylized magic healing cross + rising sparkles
+    ctx.strokeStyle = '#2ea89b';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(124, 46);
+    ctx.lineTo(124, 86);
+    ctx.moveTo(104, 66);
+    ctx.lineTo(144, 66);
+    ctx.stroke();
+    drawSparks(ctx, 90, 52, '#e9b23b', 5);
+    drawSparks(ctx, 158, 50, '#2ea89b', 6);
+    ctx.restore();
+  },
+
   sunfire(ctx) {
     drawBackdrop(ctx, { bloodMoon: true });
     drawMiniCastle(ctx, -10, 46, 82, 86);

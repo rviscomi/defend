@@ -307,7 +307,7 @@ function syncHud(g) {
 const ARMORY_CATEGORIES = {
   offense: new Set(['bowPower', 'sharpshooter', 'ballista', 'mortar', 'abilities', 'veteran']),
   castle: new Set(['wallFortify', 'moat', 'gateSpikes', 'brazier', 'belltower', 'treasury', 'towerArchers', 'barracks', 'masons']),
-  relics: new Set(['sunfire', 'aegis', 'cataclysm', 'warhorn', 'repair']),
+  relics: new Set(['sunfire', 'aegis', 'cataclysm', 'warhorn', 'repair', 'healDefenders']),
 };
 
 function renderArmory() {
@@ -336,7 +336,9 @@ function renderArmory() {
     const unlocked = game.isUpgradeUnlocked(def.id);
     const maxed = !def.isConsumable && !def.isRepeatable && lvl >= def.maxLevel;
     const cost = game.getUpgradeCost(def.id);
-    const fullHp = def.id === 'repair' && game.castleHp >= game.castleMaxHp;
+    const fullHp =
+      (def.id === 'repair' && game.castleHp >= game.castleMaxHp) ||
+      (def.id === 'healDefenders' && !game.hasInjuredDefender());
     const combatLocked = Boolean(def.combatOnly && game.phase !== 'playing');
     const canBuy = unlocked && !maxed && !fullHp && !combatLocked && (game.unlimitedGold || game.gold >= cost);
 
@@ -395,7 +397,9 @@ function renderArmory() {
       : maxed
         ? 'Maxed'
         : fullHp
-          ? 'Wall Full'
+          ? def.id === 'healDefenders'
+            ? 'All Full'
+            : 'Wall Full'
           : combatLocked
             ? 'In Combat'
             : def.isConsumable

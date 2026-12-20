@@ -79,6 +79,7 @@ export class Game {
       veteran: 0,
       warhorn: 0,
       repair: 0,
+      healDefenders: 0,
       sunfire: 0,
       aegis: 0,
       cataclysm: 0,
@@ -295,6 +296,13 @@ export class Game {
     return this.tier >= (def.unlockWave || 1);
   }
 
+  hasInjuredDefender() {
+    return (
+      this.pikemen.some((p) => p.alive && p.hp < p.maxHp) ||
+      this.towerArchers.some((a) => a.alive && a.hp < a.maxHp)
+    );
+  }
+
   canAffordAnyUpgrade() {
     if (this.getFallenPikemenCount() > 0) {
       const next = this.getNextFallenPikeman();
@@ -307,6 +315,7 @@ export class Game {
       if (!this.isUpgradeUnlocked(def.id)) continue;
       if (def.combatOnly && this.phase !== 'playing') continue;
       if (def.id === 'repair' && this.castleHp >= this.castleMaxHp) continue;
+      if (def.id === 'healDefenders' && !this.hasInjuredDefender()) continue;
       const lvl = this.upgrades[def.id] || 0;
       if (!def.isConsumable && !def.isRepeatable && lvl >= def.maxLevel) continue;
       if (this.unlimitedGold || this.gold >= this.getUpgradeCost(def.id)) return true;
@@ -322,6 +331,7 @@ export class Game {
     const lvl = this.upgrades[id] || 0;
     if (!def.isConsumable && !def.isRepeatable && lvl >= def.maxLevel) return false;
     if (id === 'repair' && this.castleHp >= this.castleMaxHp) return false;
+    if (id === 'healDefenders' && !this.hasInjuredDefender()) return false;
 
     const cost = this.getUpgradeCost(id);
     if (!this.unlimitedGold && this.gold < cost) return false;
@@ -341,6 +351,30 @@ export class Game {
     } else if (id === 'repair') {
       const heal = Math.max(140, Math.round(this.castleMaxHp * 0.25));
       this.castleHp = Math.min(this.castleMaxHp, this.castleHp + heal);
+    } else if (id === 'healDefenders') {
+      let healedCount = 0;
+      const slots = this.getTowerArcherSlots();
+      for (const p of this.pikemen) {
+        if (!p.alive || p.hp >= p.maxHp) continue;
+        const gain = Math.max(40, Math.round(p.maxHp * 0.5));
+        p.hp = Math.min(p.maxHp, p.hp + gain);
+        this.spawnSparks(p.x, p.y - 28, '#2ea89b', 8);
+        healedCount++;
+      }
+      for (let i = 0; i < this.towerArchers.length; i++) {
+        const a = this.towerArchers[i];
+        if (!a.alive || a.hp >= a.maxHp) continue;
+        const gain = Math.max(40, Math.round(a.maxHp * 0.5));
+        a.hp = Math.min(a.maxHp, a.hp + gain);
+        const slot = slots[i];
+        if (slot) this.spawnSparks(slot.x, slot.y - 6, '#2ea89b', 7);
+        healedCount++;
+      }
+      if (healedCount > 0) {
+        this.floatingTexts.push(
+          new FloatingText(CASTLE_X + 35, CASTLE_TOP_Y - 58, `HEALING WARD! (${healedCount})`, '#21867a', 1.15)
+        );
+      }
     } else if (id === 'warhorn') {
       this.cooldowns.volley = 0;
       this.cooldowns.tar = 0;

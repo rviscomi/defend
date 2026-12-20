@@ -255,8 +255,8 @@ export const UPGRADE_DEFS = [
     name: 'Warbow Draw',
     maxLevel: 99,
     isRepeatable: true,
-    baseCost: 70,
-    costScale: 1.55,
+    baseCost: 65,
+    costScale: 1.48,
     desc: (lvl) => {
       if (lvl === 0) {
         return '×1.22 compounding arrow dmg per rank. Unlocks Fire (4), Twin (5), Triple (6), Quad Volley (7)!';
@@ -380,8 +380,8 @@ export const UPGRADE_DEFS = [
     unlockWave: 2,
     maxLevel: 99,
     isRepeatable: true,
-    baseCost: 120,
-    costScale: 1.65,
+    baseCost: 150,
+    costScale: 1.72,
     desc: (lvl) =>
       `Gilded vault: ×${formatMult(Math.pow(1.14, lvl + 1))} compounding kill gold${lvl > 0 ? ` (now ×${formatMult(Math.pow(1.14, lvl))})` : ''} & scaling Tier bounty.`,
   },
@@ -448,7 +448,7 @@ export const UPGRADE_DEFS = [
     unlockWave: 15,
     maxLevel: 99,
     isRepeatable: true,
-    baseCost: 340,
+    baseCost: 520,
     costScale: 1.6,
     desc: (lvl) =>
       lvl === 0
@@ -497,7 +497,7 @@ export const UPGRADE_DEFS = [
     id: 'repair',
     name: 'Patch Wall',
     maxLevel: 99,
-    baseCost: 45,
+    baseCost: 55,
     costScale: 1.0,
     isConsumable: true,
     desc: () => 'Immediately restores 25% of Max Castle Wall HP (minimum 140 HP).',
@@ -506,7 +506,7 @@ export const UPGRADE_DEFS = [
     id: 'healDefenders',
     name: 'Healing Ward',
     maxLevel: 99,
-    baseCost: 45,
+    baseCost: 35,
     costScale: 1.0,
     isConsumable: true,
     desc: () => 'Magic healing pulse: immediately restores 50% of Max HP to all living Pikemen, Champions & Tower Archers.',
@@ -517,7 +517,7 @@ export const UPGRADE_DEFS = [
     unlockWave: 22,
     maxLevel: 99,
     isRepeatable: true,
-    baseCost: 1200,
+    baseCost: 2200,
     costScale: 1.65,
     isLegendary: true,
     desc: (lvl) =>
@@ -535,7 +535,7 @@ export const UPGRADE_DEFS = [
     unlockWave: 20,
     maxLevel: 99,
     isRepeatable: true,
-    baseCost: 1600,
+    baseCost: 2800,
     costScale: 1.75,
     isLegendary: true,
     desc: (lvl) => {
@@ -554,7 +554,7 @@ export const UPGRADE_DEFS = [
     name: 'Rain of Ruin',
     unlockWave: 25,
     maxLevel: 99,
-    baseCost: 750,
+    baseCost: 1500,
     costScale: 1.0,
     isConsumable: true,
     combatOnly: true,

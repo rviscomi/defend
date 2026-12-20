@@ -213,7 +213,7 @@ export class Game {
     const lvl = this.upgrades[id] || 0;
     if (def.isConsumable) {
       const tiersSinceUnlock = Math.max(0, this.tier - (def.unlockWave || 1));
-      return Math.round(def.baseCost * Math.pow(1.07, tiersSinceUnlock));
+      return Math.round(def.baseCost * Math.pow(1.1, tiersSinceUnlock));
     }
     return Math.round(def.baseCost * Math.pow(def.costScale, lvl));
   }
@@ -487,15 +487,15 @@ export class Game {
   }
 
   getHireArcherCost() {
-    return Math.round(50 * Math.pow(1.12, this.getLivingArchersCount()) * Math.pow(1.04, Math.max(0, this.tier - 1)));
+    return Math.round(50 * Math.pow(1.12, this.getLivingArchersCount()) * Math.pow(1.07, Math.max(0, this.tier - 1)));
   }
 
   getHirePikemanCost() {
-    return Math.round(50 * Math.pow(1.12, this.getLivingPikemenCount()) * Math.pow(1.04, Math.max(0, this.tier - 1)));
+    return Math.round(50 * Math.pow(1.12, this.getLivingPikemenCount()) * Math.pow(1.07, Math.max(0, this.tier - 1)));
   }
 
   getHireChampionCost() {
-    return Math.round(160 * Math.pow(1.05, Math.max(0, this.tier - 1)));
+    return Math.round(260 * Math.pow(1.09, Math.max(0, this.tier - 1)));
   }
 
   addTowerArcher() {

@@ -832,12 +832,14 @@ export class Renderer {
     }
 
     for (let i = 0; i < count; i++) {
+      const archerState = game.towerArchers?.[i];
+      if (archerState && !archerState.alive) continue;
       const slot = slots[i];
       if (!slot) continue;
 
       ctx.save();
       ctx.translate(slot.x, slot.y);
-      ctx.strokeStyle = '#1e1b18';
+      ctx.strokeStyle = archerState && archerState.hitFlash > 0 ? '#c2352b' : '#1e1b18';
       ctx.lineWidth = 2.4;
       ctx.lineCap = 'round';
       // Legs & torso
@@ -850,7 +852,7 @@ export class Renderer {
       ctx.lineTo(0, -32);
       ctx.stroke();
       // Head
-      ctx.fillStyle = '#fbf7ee';
+      ctx.fillStyle = archerState && archerState.hitFlash > 0 ? '#f6d2cc' : '#fbf7ee';
       ctx.beginPath();
       ctx.arc(0, -39, 6.5, 0, Math.PI * 2);
       ctx.fill();
@@ -867,6 +869,15 @@ export class Renderer {
       ctx.beginPath();
       ctx.arc(10, -28, 9, -Math.PI * 0.4, Math.PI * 0.4);
       ctx.stroke();
+      // Mini HP bar when damaged
+      if (archerState && archerState.hp < archerState.maxHp) {
+        const bw = 20;
+        const pct = Math.max(0, archerState.hp / archerState.maxHp);
+        ctx.fillStyle = 'rgba(30, 27, 24, 0.72)';
+        ctx.fillRect(-bw * 0.5, -52, bw, 3.5);
+        ctx.fillStyle = pct > 0.45 ? '#28568a' : '#c2352b';
+        ctx.fillRect(-bw * 0.5, -52, bw * pct, 3.5);
+      }
       ctx.restore();
     }
   }

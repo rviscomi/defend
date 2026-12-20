@@ -367,7 +367,17 @@ function renderArmory() {
 
     const descEl = document.createElement('p');
     descEl.className = 'upgrade-desc';
-    descEl.textContent = def.desc(lvl);
+    const fallenCount =
+      def.id === 'barracks'
+        ? game.getFallenPikemenCount()
+        : def.id === 'towerArchers'
+          ? game.getFallenArchersCount()
+          : 0;
+    const baseDesc = def.desc(lvl);
+    descEl.textContent =
+      fallenCount > 0
+        ? `${baseDesc} (${fallenCount} fallen — replace below!)`
+        : baseDesc;
 
     const actions = document.createElement('div');
     actions.className = 'upgrade-actions';
@@ -407,6 +417,34 @@ function renderArmory() {
     });
 
     actions.append(buyBtn);
+
+    if (fallenCount > 0) {
+      const nextPikeman = def.id === 'barracks' ? game.getNextFallenPikeman() : null;
+      const repCost =
+        def.id === 'barracks'
+          ? game.getReplacePikemanCost(nextPikeman)
+          : game.getReplaceArcherCost();
+      const repBtn = document.createElement('button');
+      repBtn.type = 'button';
+      repBtn.className = 'upgrade-buy-btn';
+      repBtn.dataset.upgradeId = def.id;
+      repBtn.dataset.action = 'replace';
+      repBtn.disabled = !game.unlimitedGold && game.gold < repCost;
+      const repLabel = document.createElement('span');
+      repLabel.textContent = nextPikeman?.isChampion
+        ? `Replace Champ`
+        : `Replace (${fallenCount} down)`;
+      const repPrice = document.createElement('span');
+      repPrice.className = 'price';
+      repPrice.textContent = `${formatCompact(repCost)}g`;
+      repBtn.append(repLabel, repPrice);
+      repBtn.addEventListener('click', () => {
+        if (game.replaceFallenDefender(def.id)) {
+          renderArmory();
+        }
+      });
+      actions.append(repBtn);
+    }
 
     const sellValue = game.getUpgradeSellValue(def.id);
     if (sellValue > 0) {

@@ -798,10 +798,66 @@ export class Game {
     return false;
   }
 
+  computeArcherThreatScore(e) {
+    let score = (WORLD_W - e.x) * 0.25;
+
+    if ((e.type === 'climber' || e.type === 'glider') && e.state === 'climb' && e.y <= CASTLE_TOP_Y + 12) {
+      score += 900;
+    } else if (e.type === 'sapper') {
+      score += 520 + (e.x < CASTLE_X + 260 ? 380 : 0);
+    } else if (e.type === 'catapult') {
+      score += 440 + (e.state === 'attack' ? 240 : 0);
+    } else if (e.type === 'climber') {
+      score += 420 + (e.state === 'climb' ? 180 : 0);
+    } else if (e.type === 'glider') {
+      score += 400;
+    } else if (e.type === 'drummer') {
+      score += 360;
+    } else if (e.type === 'archer') {
+      score += 320 + (e.state === 'attack' ? 160 : 0);
+    } else if (e.type === 'lancer') {
+      score += 220;
+    } else if (e.type === 'warlord') {
+      score += 210;
+    } else if (e.type === 'ram') {
+      score += 180;
+    } else {
+      score += 120;
+    }
+
+    // Penalize shielded and arrow-resistant tanks so archers prioritize soft high-value threats
+    if (e.hasFrontShield()) score -= 140;
+    if (e.spec.arrowResist) score -= Math.round(e.spec.arrowResist * 200);
+
+    return score;
+  }
+
+  pickArcherTarget(liveEnemies, incomingDmgMap) {
+    const focusPool = this.getFocusCandidates(liveEnemies);
+    const pool = focusPool.length > 0 ? focusPool : liveEnemies;
+    if (pool.length === 0) return null;
+
+    // Prefer targets that aren't already doomed by in-flight arrows
+    const notDoomed = pool.filter((e) => (incomingDmgMap.get(e.id) || 0) < e.hp + (e.shieldHp || 0));
+    const candidates = notDoomed.length > 0 ? notDoomed : pool;
+
+    let best = candidates[0];
+    let bestScore = this.computeArcherThreatScore(best);
+    for (let i = 1; i < candidates.length; i++) {
+      const cur = candidates[i];
+      const sc = this.computeArcherThreatScore(cur);
+      if (sc > bestScore) {
+        bestScore = sc;
+        best = cur;
+      }
+    }
+    return best;
+  }
+
   updateTowerArchers(dt) {
     const lvl = this.upgrades.towerArchers;
     const count = Math.min(12, lvl);
-    if (count <= 0) return;
+    if (count <= 0 || this.phase !== 'playing') return;
 
     this.syncTowerArchers();
     while (this.towerArcherTimers.length < count) {
@@ -812,58 +868,86 @@ export class Game {
       if (a.hitFlash > 0) a.hitFlash = Math.max(0, a.hitFlash - dt);
     }
 
-    const liveEnemies = this.enemies.filter((e) => e.state !== 'dead' && e.x < WORLD_W - 20);
-    if (liveEnemies.length === 0) return;
+    // Exclude dead, grabbed, and airborne flung enemies (fall back to flung only if nothing else exists)
+    const onField = this.enemies.filter(
+      (e) => e.state !== 'dead' && e.state !== 'grabbed' && e.x < WORLD_W - 20
+    );
+    if (onField.length === 0) return;
+    const groundedOrActive = onField.filter((e) => e.state !== 'flung');
+    const liveEnemies = groundedOrActive.length > 0 ? groundedOrActive : onField;
+
+    // Build incoming damage map from in-flight projectiles so archers avoid overkill
+    const incomingDmgMap = new Map();
+    for (const p of this.projectiles) {
+      if (!p.alive || p.stuck || p.owner === 'enemy' || p.targetEnemyId == null) continue;
+      incomingDmgMap.set(p.targetEnemyId, (incomingDmgMap.get(p.targetEnemyId) || 0) + p.damage);
+    }
 
     const slots = this.getTowerArcherSlots();
-
     const haste = this.getDefenderHaste();
     const vet = this.getVeteranMultiplier();
-
+    const hasBrazier = this.upgrades.brazier > 0;
+    const brazierBonus = this.getBrazierFireMult();
     const baseRanks = Math.min(12, lvl);
     const extraArcherRanks = Math.max(0, lvl - 12);
+    const rankMult = Math.pow(1.12, Math.max(0, baseRanks - 1)) * Math.pow(1.24, extraArcherRanks);
+    const bowScale = Math.pow(1.12, this.upgrades.bowPower);
+    const arrowDmg = Math.round(18 * bowScale * vet * brazierBonus * rankMult);
+
     for (let i = 0; i < count; i++) {
       if (!this.towerArchers[i] || !this.towerArchers[i].alive) continue;
       this.towerArcherTimers[i] -= dt * haste;
       if (this.towerArcherTimers[i] <= 0) {
         this.towerArcherTimers[i] = Math.max(0.85, 1.85 - Math.min(0.85, lvl * 0.06)) + Math.random() * 0.25;
-        // Respect AI Focus Fire doctrine if matching enemies are on the field
-        const focusPool = this.getFocusCandidates(liveEnemies);
-        const target =
-          focusPool.length > 0
-            ? focusPool.reduce((best, cur) => (cur.x < best.x ? cur : best), focusPool[0])
-            : liveEnemies.reduce((best, cur) => {
-                const bonusCur =
-                  cur.type === 'sapper' || cur.type === 'climber' || cur.type === 'drummer' || cur.type === 'glider' ? 220 : 0;
-                const bonusBest =
-                  best.type === 'sapper' || best.type === 'climber' || best.type === 'drummer' || best.type === 'glider' ? 220 : 0;
-                return cur.x - bonusCur < best.x - bonusBest ? cur : best;
-              }, liveEnemies[0]);
+        const target = this.pickArcherTarget(liveEnemies, incomingDmgMap);
+        if (!target) continue;
 
         const slot = slots[i];
         const aimY = target.y - target.spec.height * 0.6;
-        const leadX = target.state === 'march' ? target.speed * 0.32 : 0;
-        const dx = target.x - slot.x - leadX;
-        const dy = aimY - slot.y;
-        const flightTime = Math.max(0.32, Math.min(1.05, Math.hypot(dx, dy) / 760));
-        const vx = dx / flightTime - 0.5 * this.condition.wind * flightTime + (Math.random() - 0.5) * 42;
-        const vy = (dy - 0.5 * GRAVITY * flightTime * flightTime) / flightTime + (Math.random() - 0.5) * 30;
+        const condSpd = this.condition.speedMult || 1.0;
+        const rallyMult = target.ralliedTimer > 0 ? 1.25 : 1.0;
+        const moatSlow =
+          this.upgrades.moat > 0 &&
+          target.state === 'march' &&
+          target.x >= CASTLE_X &&
+          target.x <= this.getMoatRight()
+            ? 1 - Math.min(0.7, 0.28 + this.upgrades.moat * 0.12)
+            : 1.0;
+        const slowMult = Math.min(target.slowTimer > 0 ? 0.48 : 1.0, moatSlow);
+        const effSpeed = target.speed * condSpd * rallyMult * slowMult;
 
-        const hasBrazier = this.upgrades.brazier > 0;
-        const brazierBonus = this.getBrazierFireMult();
-        const rankMult = Math.pow(1.12, Math.max(0, baseRanks - 1)) * Math.pow(1.24, extraArcherRanks);
-        const bowScale = Math.pow(1.12, this.upgrades.bowPower);
+        // 2-pass lead prediction using actual flightTime for marching, gliding, and climbing enemies
+        const targetVx = target.state === 'march' || target.state === 'glide' ? -effSpeed : 0;
+        const targetVy =
+          target.state === 'climb' && target.y > CASTLE_TOP_Y + 8
+            ? -(target.spec.climbSpeed || 42) * slowMult
+            : 0;
+
+        let flightTime = Math.max(0.28, Math.min(1.05, Math.hypot(target.x - slot.x, aimY - slot.y) / 760));
+        let dx = target.x + targetVx * flightTime - slot.x;
+        let dy = aimY + targetVy * flightTime - slot.y;
+        flightTime = Math.max(0.28, Math.min(1.05, Math.hypot(dx, dy) / 760));
+        dx = target.x + targetVx * flightTime - slot.x;
+        dy = aimY + targetVy * flightTime - slot.y;
+
+        const vx = dx / flightTime - 0.5 * this.condition.wind * flightTime + (Math.random() - 0.5) * 24;
+        const vy = (dy - 0.5 * GRAVITY * flightTime * flightTime) / flightTime + (Math.random() - 0.5) * 18;
+
         const proj = new Projectile({
           x: slot.x,
           y: slot.y,
           vx,
           vy,
-          damage: Math.round(18 * bowScale * vet * brazierBonus * rankMult),
+          damage: arrowDmg,
           owner: 'tower',
           kind: hasBrazier ? 'fireArrow' : 'arrow',
         });
         proj.targetEnemyId = target.id;
         this.projectiles.push(proj);
+
+        // Register expected damage immediately so subsequent archers this tick avoid overkilling
+        const effDmg = !target.armorBroken && target.spec.arrowResist ? Math.round(arrowDmg * (1 - target.spec.arrowResist)) : arrowDmg;
+        incomingDmgMap.set(target.id, (incomingDmgMap.get(target.id) || 0) + Math.max(1, effDmg));
       }
     }
   }

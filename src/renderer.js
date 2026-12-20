@@ -793,7 +793,7 @@ export class Renderer {
   }
 
   drawTowerArchers(ctx, game) {
-    const count = Math.min(12, game.upgrades.towerArchers);
+    const count = Math.min(12, (game.towerArchers || []).length);
     if (count <= 0) return;
 
     const hasTower = game.upgrades.wallFortify >= 1;

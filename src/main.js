@@ -369,17 +369,21 @@ function renderArmory() {
 
     const descEl = document.createElement('p');
     descEl.className = 'upgrade-desc';
-    const fallenCount =
-      def.id === 'barracks'
-        ? game.getFallenPikemenCount()
-        : def.id === 'towerArchers'
-          ? game.getFallenArchersCount()
-          : 0;
     const baseDesc = def.desc(lvl);
-    descEl.textContent =
-      fallenCount > 0
-        ? `${baseDesc} (${fallenCount} fallen — replace below!)`
-        : baseDesc;
+    if (def.id === 'towerArchers') {
+      const alive = game.getLivingArchersCount();
+      const fallen = game.getFallenArchersCount();
+      descEl.textContent = `${baseDesc} (${alive}/12 stationed${fallen > 0 ? `, ${fallen} fallen` : ''})`;
+    } else if (def.id === 'barracks') {
+      const alive = game.getLivingPikemenCount();
+      const fallen = game.getFallenPikemenCount();
+      const champAlive = game.getLivingChampionsCount();
+      const champCap = game.getMaxChampions();
+      const champNote = champCap > 0 ? `, ${champAlive}/${champCap} Champ` : '';
+      descEl.textContent = `${baseDesc} (${alive}/8 stationed${champNote}${fallen > 0 ? `, ${fallen} fallen` : ''})`;
+    } else {
+      descEl.textContent = baseDesc;
+    }
 
     const actions = document.createElement('div');
     actions.className = 'upgrade-actions';
@@ -404,7 +408,9 @@ function renderArmory() {
             ? 'In Combat'
             : def.isConsumable
               ? 'Use'
-              : 'Upgrade';
+              : def.id === 'towerArchers' || def.id === 'barracks'
+                ? 'Train'
+                : 'Upgrade';
     buyBtn.append(actionSpan);
 
     if (!unlocked || (!maxed && !fullHp)) {
@@ -422,32 +428,71 @@ function renderArmory() {
 
     actions.append(buyBtn);
 
-    if (fallenCount > 0) {
-      const nextPikeman = def.id === 'barracks' ? game.getNextFallenPikeman() : null;
-      const repCost =
-        def.id === 'barracks'
-          ? game.getReplacePikemanCost(nextPikeman)
-          : game.getReplaceArcherCost();
-      const repBtn = document.createElement('button');
-      repBtn.type = 'button';
-      repBtn.className = 'upgrade-buy-btn';
-      repBtn.dataset.upgradeId = def.id;
-      repBtn.dataset.action = 'replace';
-      repBtn.disabled = !game.unlimitedGold && game.gold < repCost;
-      const repLabel = document.createElement('span');
-      repLabel.textContent = nextPikeman?.isChampion
-        ? `Replace Champ`
-        : `Replace (${fallenCount} down)`;
-      const repPrice = document.createElement('span');
-      repPrice.className = 'price';
-      repPrice.textContent = `${formatCompact(repCost)}g`;
-      repBtn.append(repLabel, repPrice);
-      repBtn.addEventListener('click', () => {
-        if (game.replaceFallenDefender(def.id)) {
+    if (def.id === 'towerArchers' && game.canHireArcher()) {
+      const hireCost = game.getHireArcherCost();
+      const hireBtn = document.createElement('button');
+      hireBtn.type = 'button';
+      hireBtn.className = 'upgrade-buy-btn';
+      hireBtn.dataset.upgradeId = def.id;
+      hireBtn.dataset.action = 'hire';
+      hireBtn.disabled = !game.unlimitedGold && game.gold < hireCost;
+      const hLabel = document.createElement('span');
+      hLabel.textContent = `Hire Archer (${game.getLivingArchersCount()}/12)`;
+      const hPrice = document.createElement('span');
+      hPrice.className = 'price';
+      hPrice.textContent = `${formatCompact(hireCost)}g`;
+      hireBtn.append(hLabel, hPrice);
+      hireBtn.addEventListener('click', () => {
+        if (game.hireDefender('towerArchers')) {
           renderArmory();
         }
       });
-      actions.append(repBtn);
+      actions.append(hireBtn);
+    }
+
+    if (def.id === 'barracks') {
+      if (game.canHirePikeman()) {
+        const hireCost = game.getHirePikemanCost();
+        const hireBtn = document.createElement('button');
+        hireBtn.type = 'button';
+        hireBtn.className = 'upgrade-buy-btn';
+        hireBtn.dataset.upgradeId = def.id;
+        hireBtn.dataset.action = 'hire';
+        hireBtn.disabled = !game.unlimitedGold && game.gold < hireCost;
+        const hLabel = document.createElement('span');
+        hLabel.textContent = `Hire Pikeman (${game.getLivingPikemenCount()}/8)`;
+        const hPrice = document.createElement('span');
+        hPrice.className = 'price';
+        hPrice.textContent = `${formatCompact(hireCost)}g`;
+        hireBtn.append(hLabel, hPrice);
+        hireBtn.addEventListener('click', () => {
+          if (game.hireDefender('barracks')) {
+            renderArmory();
+          }
+        });
+        actions.append(hireBtn);
+      }
+      if (game.canHireChampion()) {
+        const champCost = game.getHireChampionCost();
+        const champBtn = document.createElement('button');
+        champBtn.type = 'button';
+        champBtn.className = 'upgrade-buy-btn';
+        champBtn.dataset.upgradeId = def.id;
+        champBtn.dataset.action = 'hireChamp';
+        champBtn.disabled = !game.unlimitedGold && game.gold < champCost;
+        const cLabel = document.createElement('span');
+        cLabel.textContent = `Hire Champion (${game.getLivingChampionsCount()}/${game.getMaxChampions()})`;
+        const cPrice = document.createElement('span');
+        cPrice.className = 'price';
+        cPrice.textContent = `${formatCompact(champCost)}g`;
+        champBtn.append(cLabel, cPrice);
+        champBtn.addEventListener('click', () => {
+          if (game.hireDefender('champion')) {
+            renderArmory();
+          }
+        });
+        actions.append(champBtn);
+      }
     }
 
     const sellValue = game.getUpgradeSellValue(def.id);

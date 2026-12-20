@@ -240,10 +240,21 @@ export class Game {
     if (id === 'wallFortify' || id === 'aegis') {
       this.castleMaxHp = this.computeCastleMaxHp();
       this.castleHp = Math.min(this.castleHp, this.castleMaxHp);
-    } else if (id === 'barracks' || id === 'veteran') {
+    } else if (id === 'barracks') {
+      // First training rank includes a starter pikeman if the gate is empty
+      if (lvl === 0 && this.getLivingPikemenCount() === 0) {
+        this.addRegularPikeman();
+      }
+      this.syncPikemen();
+      this.syncTowerArchers();
+    } else if (id === 'veteran') {
       this.syncPikemen();
       this.syncTowerArchers();
     } else if (id === 'towerArchers') {
+      // First training rank includes a starter archer if the battlements are empty
+      if (lvl === 0 && this.getLivingArchersCount() === 0) {
+        this.addTowerArcher();
+      }
       this.syncTowerArchers();
     }
 
@@ -304,13 +315,9 @@ export class Game {
   }
 
   canAffordAnyUpgrade() {
-    if (this.getFallenPikemenCount() > 0) {
-      const next = this.getNextFallenPikeman();
-      if (next && (this.unlimitedGold || this.gold >= this.getReplacePikemanCost(next))) return true;
-    }
-    if (this.getFallenArchersCount() > 0) {
-      if (this.unlimitedGold || this.gold >= this.getReplaceArcherCost()) return true;
-    }
+    if (this.canHireArcher() && (this.unlimitedGold || this.gold >= this.getHireArcherCost())) return true;
+    if (this.canHirePikeman() && (this.unlimitedGold || this.gold >= this.getHirePikemanCost())) return true;
+    if (this.canHireChampion() && (this.unlimitedGold || this.gold >= this.getHireChampionCost())) return true;
     for (const def of UPGRADE_DEFS) {
       if (!this.isUpgradeUnlocked(def.id)) continue;
       if (def.combatOnly && this.phase !== 'playing') continue;
@@ -391,10 +398,21 @@ export class Game {
       this.floatingTexts.push(new FloatingText(CASTLE_X + 10, CASTLE_TOP_Y - 60, 'AEGIS WARD FORGED!', '#28568a', 1.3));
     } else if (id === 'cataclysm') {
       this.triggerCataclysm();
-    } else if (id === 'barracks' || id === 'veteran') {
+    } else if (id === 'barracks') {
+      // First training rank includes a starter pikeman if the gate is empty
+      if (lvl === 0 && this.getLivingPikemenCount() === 0) {
+        this.addRegularPikeman();
+      }
+      this.syncPikemen();
+      this.syncTowerArchers();
+    } else if (id === 'veteran') {
       this.syncPikemen();
       this.syncTowerArchers();
     } else if (id === 'towerArchers') {
+      // First training rank includes a starter archer if the battlements are empty
+      if (lvl === 0 && this.getLivingArchersCount() === 0) {
+        this.addTowerArcher();
+      }
       this.syncTowerArchers();
     }
 
@@ -404,24 +422,148 @@ export class Game {
     return true;
   }
 
+  addRegularPikeman() {
+    const dead = this.pikemen.find((p) => !p.alive && !p.isChampion);
+    if (dead) {
+      dead.alive = true;
+      dead.hp = dead.maxHp;
+      dead.hitFlash = 0;
+      dead.x = CASTLE_X + 14;
+      return dead;
+    }
+    const regularCount = this.pikemen.filter((p) => !p.isChampion).length;
+    if (regularCount >= 8) return null;
+    const p = new Pikeman(regularCount, false);
+    this.pikemen.push(p);
+    this.syncPikemen();
+    return p;
+  }
+
+  addChampion() {
+    const cap = this.getMaxChampions();
+    const dead = this.pikemen.find((p) => !p.alive && p.isChampion);
+    if (dead) {
+      dead.alive = true;
+      dead.hp = dead.maxHp;
+      dead.hitFlash = 0;
+      dead.x = CASTLE_X + 36;
+      return dead;
+    }
+    const champCount = this.pikemen.filter((p) => p.isChampion).length;
+    if (champCount >= cap) return null;
+    const p = new Pikeman(8 + champCount, true);
+    this.pikemen.push(p);
+    this.syncPikemen();
+    return p;
+  }
+
+  getMaxChampions() {
+    const lvl = this.upgrades.barracks || 0;
+    return lvl >= 10 ? 2 : lvl >= 6 ? 1 : 0;
+  }
+
+  getLivingPikemenCount() {
+    return this.pikemen.filter((p) => p.alive && !p.isChampion).length;
+  }
+
+  getLivingChampionsCount() {
+    return this.pikemen.filter((p) => p.alive && p.isChampion).length;
+  }
+
+  getLivingArchersCount() {
+    return this.towerArchers.filter((a) => a.alive).length;
+  }
+
+  canHireArcher() {
+    return this.getLivingArchersCount() < 12;
+  }
+
+  canHirePikeman() {
+    return this.getLivingPikemenCount() < 8;
+  }
+
+  canHireChampion() {
+    return this.getLivingChampionsCount() < this.getMaxChampions();
+  }
+
+  getHireArcherCost() {
+    return Math.round(50 * Math.pow(1.12, this.getLivingArchersCount()) * Math.pow(1.04, Math.max(0, this.tier - 1)));
+  }
+
+  getHirePikemanCost() {
+    return Math.round(50 * Math.pow(1.12, this.getLivingPikemenCount()) * Math.pow(1.04, Math.max(0, this.tier - 1)));
+  }
+
+  getHireChampionCost() {
+    return Math.round(160 * Math.pow(1.05, Math.max(0, this.tier - 1)));
+  }
+
+  addTowerArcher() {
+    const lvl = this.upgrades.towerArchers || 0;
+    const vet = this.getVeteranMultiplier();
+    const maxHp = Math.round((75 + lvl * 18) * vet);
+    const dead = this.towerArchers.find((a) => !a.alive);
+    if (dead) {
+      dead.alive = true;
+      dead.hp = maxHp;
+      dead.maxHp = maxHp;
+      dead.hitFlash = 0;
+      return dead;
+    }
+    if (this.towerArchers.length >= 12) return null;
+    const a = { alive: true, hp: maxHp, maxHp, hitFlash: 0 };
+    this.towerArchers.push(a);
+    return a;
+  }
+
+  hireDefender(kind) {
+    if (kind === 'towerArchers') {
+      if (!this.canHireArcher()) return false;
+      const cost = this.getHireArcherCost();
+      if (!this.unlimitedGold && this.gold < cost) return false;
+      if (!this.unlimitedGold) this.gold -= cost;
+      this.addTowerArcher();
+      this.syncTowerArchers();
+      sound.playCoin();
+      this.saveRun();
+      this.callbacks.onHudUpdate(this);
+      return true;
+    }
+    if (kind === 'barracks') {
+      if (!this.canHirePikeman()) return false;
+      const cost = this.getHirePikemanCost();
+      if (!this.unlimitedGold && this.gold < cost) return false;
+      if (!this.unlimitedGold) this.gold -= cost;
+      this.addRegularPikeman();
+      sound.playCoin();
+      this.saveRun();
+      this.callbacks.onHudUpdate(this);
+      return true;
+    }
+    if (kind === 'champion') {
+      if (!this.canHireChampion()) return false;
+      const cost = this.getHireChampionCost();
+      if (!this.unlimitedGold && this.gold < cost) return false;
+      if (!this.unlimitedGold) this.gold -= cost;
+      this.addChampion();
+      sound.playCoin();
+      this.saveRun();
+      this.callbacks.onHudUpdate(this);
+      return true;
+    }
+    return false;
+  }
+
   syncPikemen() {
     const lvl = this.upgrades.barracks;
-    const desiredRegular = Math.min(8, lvl);
-    const desiredChamps = lvl >= 10 ? 2 : lvl >= 6 ? 1 : 0;
+    const maxChamps = this.getMaxChampions();
     const vet = this.getVeteranMultiplier();
     const baseRanks = Math.min(8, lvl);
     const extraRanks = Math.max(0, lvl - 8);
     const rankMult = Math.pow(1.18, Math.max(0, baseRanks - 1)) * Math.pow(1.28, extraRanks);
 
-    const regulars = this.pikemen.filter((p) => !p.isChampion);
-    const champs = this.pikemen.filter((p) => p.isChampion);
-
-    while (regulars.length < desiredRegular) regulars.push(new Pikeman(regulars.length, false));
-    if (regulars.length > desiredRegular) regulars.length = desiredRegular;
-
-    while (champs.length < desiredChamps) champs.push(new Pikeman(8 + champs.length, true));
-    if (champs.length > desiredChamps) champs.length = desiredChamps;
-
+    const regulars = this.pikemen.filter((p) => !p.isChampion).slice(0, 8);
+    const champs = this.pikemen.filter((p) => p.isChampion).slice(0, maxChamps);
     this.pikemen = [...regulars, ...champs];
 
     for (const p of this.pikemen) {
@@ -700,15 +842,11 @@ export class Game {
 
   syncTowerArchers() {
     const lvl = this.upgrades.towerArchers || 0;
-    const count = Math.min(12, lvl);
     const vet = this.getVeteranMultiplier();
-    const maxHp = Math.round((85 + lvl * 14) * vet);
+    const maxHp = Math.round((75 + lvl * 18) * vet);
 
-    while (this.towerArchers.length < count) {
-      this.towerArchers.push({ alive: true, hp: maxHp, maxHp, hitFlash: 0 });
-    }
-    if (this.towerArchers.length > count) {
-      this.towerArchers.length = count;
+    if (this.towerArchers.length > 12) {
+      this.towerArchers.length = 12;
     }
     for (const a of this.towerArchers) {
       const prevMax = a.maxHp || maxHp;
@@ -721,62 +859,12 @@ export class Game {
     }
   }
 
-  getNextFallenPikeman() {
-    return (
-      this.pikemen.find((p) => !p.alive && !p.isChampion) ||
-      this.pikemen.find((p) => !p.alive && p.isChampion) ||
-      null
-    );
-  }
-
   getFallenPikemenCount() {
     return this.pikemen.filter((p) => !p.alive).length;
   }
 
   getFallenArchersCount() {
     return this.towerArchers.filter((a) => !a.alive).length;
-  }
-
-  getReplacePikemanCost(p) {
-    const base = p && p.isChampion ? 140 : 45;
-    return Math.round(base * Math.pow(1.06, Math.max(0, this.tier - 1)));
-  }
-
-  getReplaceArcherCost() {
-    return Math.round(45 * Math.pow(1.06, Math.max(0, this.tier - 1)));
-  }
-
-  replaceFallenDefender(kind) {
-    if (kind === 'barracks') {
-      const p = this.getNextFallenPikeman();
-      if (!p) return false;
-      const cost = this.getReplacePikemanCost(p);
-      if (!this.unlimitedGold && this.gold < cost) return false;
-      if (!this.unlimitedGold) this.gold -= cost;
-      p.alive = true;
-      p.hp = p.maxHp;
-      p.hitFlash = 0;
-      p.x = p.isChampion ? CASTLE_X + 36 : CASTLE_X + 14;
-      sound.playCoin();
-      this.saveRun();
-      this.callbacks.onHudUpdate(this);
-      return true;
-    }
-    if (kind === 'towerArchers') {
-      const a = this.towerArchers.find((x) => !x.alive);
-      if (!a) return false;
-      const cost = this.getReplaceArcherCost();
-      if (!this.unlimitedGold && this.gold < cost) return false;
-      if (!this.unlimitedGold) this.gold -= cost;
-      a.alive = true;
-      a.hp = a.maxHp;
-      a.hitFlash = 0;
-      sound.playCoin();
-      this.saveRun();
-      this.callbacks.onHudUpdate(this);
-      return true;
-    }
-    return false;
   }
 
   damageTowerArcher(index, amount) {
@@ -856,7 +944,7 @@ export class Game {
 
   updateTowerArchers(dt) {
     const lvl = this.upgrades.towerArchers;
-    const count = Math.min(12, lvl);
+    const count = Math.min(12, this.towerArchers.length);
     if (count <= 0 || this.phase !== 'playing') return;
 
     this.syncTowerArchers();
@@ -888,17 +976,15 @@ export class Game {
     const vet = this.getVeteranMultiplier();
     const hasBrazier = this.upgrades.brazier > 0;
     const brazierBonus = this.getBrazierFireMult();
-    const baseRanks = Math.min(12, lvl);
-    const extraArcherRanks = Math.max(0, lvl - 12);
-    const rankMult = Math.pow(1.12, Math.max(0, baseRanks - 1)) * Math.pow(1.24, extraArcherRanks);
+    const rankMult = Math.pow(1.18, lvl);
     const bowScale = Math.pow(1.12, this.upgrades.bowPower);
-    const arrowDmg = Math.round(18 * bowScale * vet * brazierBonus * rankMult);
+    const arrowDmg = Math.round(14 * bowScale * vet * brazierBonus * rankMult);
 
     for (let i = 0; i < count; i++) {
       if (!this.towerArchers[i] || !this.towerArchers[i].alive) continue;
       this.towerArcherTimers[i] -= dt * haste;
       if (this.towerArcherTimers[i] <= 0) {
-        this.towerArcherTimers[i] = Math.max(0.85, 1.85 - Math.min(0.85, lvl * 0.06)) + Math.random() * 0.25;
+        this.towerArcherTimers[i] = Math.max(0.75, 1.85 - Math.min(0.95, lvl * 0.08)) + Math.random() * 0.25;
         const target = this.pickArcherTarget(liveEnemies, incomingDmgMap);
         if (!target) continue;
 
@@ -2454,6 +2540,7 @@ export class Game {
         arrowsHit: this.arrowsHit,
         upgrades: this.upgrades,
         pikemenAlive: this.pikemen.map((p) => p.alive),
+        pikemenIsChamp: this.pikemen.map((p) => Boolean(p.isChampion)),
         archerAlive: this.towerArchers.map((a) => a.alive),
         savedAt: Date.now(),
       };
@@ -2504,24 +2591,42 @@ export class Game {
     this.castleHp = Math.min(this.castleMaxHp, Math.max(1, data.castleHp || this.castleMaxHp));
     this.pikemen = [];
     this.towerArchers = [];
-    this.syncPikemen();
-    this.syncTowerArchers();
     if (Array.isArray(data.pikemenAlive)) {
-      this.pikemen.forEach((p, idx) => {
-        if (data.pikemenAlive[idx] === false) {
-          p.alive = false;
-          p.hp = 0;
+      let regIdx = 0;
+      let champIdx = 0;
+      const maxChamps = this.getMaxChampions();
+      for (let i = 0; i < data.pikemenAlive.length; i++) {
+        const flag = Boolean(data.pikemenAlive[i]);
+        const isChamp = Array.isArray(data.pikemenIsChamp) ? Boolean(data.pikemenIsChamp[i]) : i >= 8;
+        if (isChamp && champIdx < maxChamps) {
+          const p = new Pikeman(8 + champIdx++, true);
+          if (!flag) { p.alive = false; p.hp = 0; }
+          this.pikemen.push(p);
+        } else if (!isChamp && regIdx < 8) {
+          const p = new Pikeman(regIdx++, false);
+          if (!flag) { p.alive = false; p.hp = 0; }
+          this.pikemen.push(p);
         }
-      });
+      }
+    } else {
+      const reg = Math.min(8, this.upgrades.barracks || 0);
+      for (let i = 0; i < reg; i++) this.pikemen.push(new Pikeman(i, false));
+      const ch = this.getMaxChampions();
+      for (let i = 0; i < ch; i++) this.pikemen.push(new Pikeman(8 + i, true));
     }
+    this.syncPikemen();
+
     if (Array.isArray(data.archerAlive)) {
-      this.towerArchers.forEach((a, idx) => {
-        if (data.archerAlive[idx] === false) {
-          a.alive = false;
-          a.hp = 0;
-        }
-      });
+      for (const flag of data.archerAlive.slice(0, 12)) {
+        this.towerArchers.push({ alive: Boolean(flag), hp: flag ? 100 : 0, maxHp: 100, hitFlash: 0 });
+      }
+    } else {
+      const archCount = Math.min(12, this.upgrades.towerArchers || 0);
+      for (let i = 0; i < archCount; i++) {
+        this.towerArchers.push({ alive: true, hp: 100, maxHp: 100, hitFlash: 0 });
+      }
     }
+    this.syncTowerArchers();
 
     const safeTier = Math.max(1, Math.floor(Number(data.tier ?? data.wave) || 1));
     this.tier = safeTier;

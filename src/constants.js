@@ -393,9 +393,7 @@ export const UPGRADE_DEFS = [
     baseCost: 90,
     costScale: 1.58,
     desc: (lvl) =>
-      lvl < 12
-        ? `Station another stick archer on your battlements & wall gallery (${lvl}/12 active) + ×1.12 archer dmg/rank.`
-        : `12/12 archers active (Elite ×${formatMult(Math.pow(1.24, lvl - 12))} dmg): next rank multiplies all 12 archers' dmg ×1.24.`,
+      `Training Rank ${lvl}: permanently boosts ALL archers' dmg (×${formatMult(Math.pow(1.18, lvl))}), HP & fire rate. Hire or replace up to 12 archers below!`,
   },
   {
     id: 'barracks',
@@ -406,19 +404,13 @@ export const UPGRADE_DEFS = [
     costScale: 1.55,
     desc: (lvl) => {
       if (lvl < 5) {
-        return `Deploy another armored pikeman (${lvl}/8 phalanx) + ×1.18 HP & dmg/rank. Rank 6 unlocks a Giant Royal Champion!`;
+        return `Training Rank ${lvl}: permanently boosts ALL pikemen (×${formatMult(Math.pow(1.18, Math.max(0, lvl - 1)))} HP & dmg). Rank 6 unlocks Royal Champion hiring!`;
       }
       if (lvl === 5) {
-        return 'Next (Rank 6): Unlocks a towering ROYAL CHAMPION (8× HP, 4.4× AoE cleave dmg, 65% armor) + 6th pikeman!';
-      }
-      if (lvl < 8) {
-        return `${lvl}/8 phalanx + 1 Royal Champion active! Rank 10 deploys a 2nd Giant Champion.`;
-      }
-      if (lvl === 9) {
-        return '8/8 phalanx + 1 Champion. Next (Rank 10): Deploys a 2ND GIANT ROYAL CHAMPION + ×1.28 HP & dmg!';
+        return 'Next (Rank 6): Unlocks hiring a towering ROYAL CHAMPION (8× HP, AoE cleave, 65% armor)!';
       }
       const champs = lvl >= 10 ? 2 : 1;
-      return `8/8 phalanx + ${champs} Giant Champion${champs > 1 ? 's' : ''} (Elite ×${formatMult(Math.pow(1.28, lvl - 8))}): next rank ×1.28 HP & dmg.`;
+      return `Training Rank ${lvl}: boosts all pikemen & up to ${champs} Champion${champs > 1 ? 's' : ''} (×${formatMult(Math.pow(1.18, Math.min(7, Math.max(0, lvl - 1))) * Math.pow(1.28, Math.max(0, lvl - 8)))}).`;
     },
   },
   {

@@ -1,4 +1,4 @@
-import { ABILITY_BASE, CAMPAIGN_WAVES, formatCompact, UPGRADE_DEFS } from './constants.js';
+import { ABILITY_BASE, formatCompact, UPGRADE_DEFS } from './constants.js';
 import { sound } from './audio.js';
 import { createUpgradeArt } from './cardArt.js';
 import { Game } from './game.js';
@@ -62,7 +62,6 @@ const cdTexts = {
 
 const btnArmory = document.getElementById('btn-armory');
 const armoryDot = document.getElementById('armory-dot');
-const btnNextWave = document.getElementById('btn-next-wave');
 const btnGrabMode = document.getElementById('btn-grab-mode');
 const toggleAutoAbilities = document.getElementById('toggle-auto-abilities');
 const btnHelp = document.getElementById('btn-help');
@@ -71,7 +70,6 @@ const armoryDialog = document.getElementById('armory-dialog');
 const armoryGold = document.getElementById('armory-gold');
 const armoryWaveSummary = document.getElementById('armory-wave-summary');
 const upgradeGrid = document.getElementById('upgrade-grid');
-const btnArmoryNext = document.getElementById('btn-armory-next');
 
 const helpDialog = document.getElementById('help-dialog');
 const endDialog = document.getElementById('end-dialog');
@@ -79,8 +77,6 @@ const endBadge = document.getElementById('end-badge');
 const endTitle = document.getElementById('end-title');
 const endMessage = document.getElementById('end-message');
 const endStats = document.getElementById('end-stats');
-const btnRetryWave = document.getElementById('btn-retry-wave');
-const btnEndless = document.getElementById('btn-endless');
 const btnRestart = document.getElementById('btn-restart');
 
 const renderer = new Renderer(canvas);
@@ -120,7 +116,6 @@ let pausedByModal = false;
 const game = new Game({
   onHudUpdate: syncHud,
   onWaveBanner: showWaveBanner,
-  onWaveClear: handleWaveClear,
   onGameEnd: showEndDialog,
 });
 
@@ -166,10 +161,18 @@ for (const key of ['volley', 'tar', 'catapult', 'gateslam']) {
   abilityBtns[key].dataset.baseTitle = abilityBtns[key].title || ABILITY_BASE[key].name;
 }
 
+function formatTime(totalSeconds) {
+  const s = Math.max(0, Math.floor(totalSeconds || 0));
+  const mins = Math.floor(s / 60);
+  const secs = s % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
 function updateHighscoreBanner() {
   const rec = game.loadRecord();
   if (rec.bestScore > 0) {
-    titleHighscore.textContent = `Best Record: Wave ${rec.bestWave} · ${rec.bestScore.toLocaleString()} pts`;
+    const timePart = rec.bestTime > 0 ? ` · ${formatTime(rec.bestTime)}` : '';
+    titleHighscore.textContent = `Best Record: Tier ${rec.bestTier}${timePart} · ${rec.bestScore.toLocaleString()} pts`;
   } else {
     titleHighscore.textContent = '';
   }
@@ -177,9 +180,9 @@ function updateHighscoreBanner() {
   const saved = game.loadSavedRun();
   if (saved) {
     const mode = saved.difficulty === 'hardcore' ? 'Hardcore' : 'Standard';
-    const nextW = saved.phase === 'intermission' ? saved.wave + 1 : saved.wave;
+    const savedTier = Math.max(1, Math.floor(Number(saved.tier ?? saved.wave) || 1));
     btnResume.hidden = false;
-    btnResume.textContent = `Resume Wave ${nextW} (${mode} · ${saved.unlimitedGold ? '∞' : `${formatCompact(saved.gold)}g`})`;
+    btnResume.textContent = `Resume Tier ${savedTier} (${mode} · ${saved.unlimitedGold ? '∞' : `${formatCompact(saved.gold)}g`})`;
     btnStart.className = 'secondary-btn';
     btnStart.textContent = 'Start New Run';
   } else {
@@ -200,28 +203,6 @@ function showWaveBanner(title, sub) {
   }, 2400);
 }
 
-let armoryAutoOpenTimer = null;
-
-function handleWaveClear(g, bonus) {
-  btnNextWave.hidden = false;
-  const nextWave = g.wave + 1;
-  const newlyUnlocked = [
-    ...Object.values(ABILITY_BASE).filter((a) => (a.unlockWave || 1) === nextWave).map((a) => a.name),
-    ...UPGRADE_DEFS.filter((u) => (u.unlockWave || 1) === nextWave).map((u) => u.name),
-  ];
-  const unlockNote = newlyUnlocked.length > 0 ? ` New unlocks: ${newlyUnlocked.join(', ')}!` : '';
-  armoryWaveSummary.textContent =
-    bonus > 0
-      ? `Wave ${g.wave} cleared (+${formatCompact(bonus)}g bonus)!${unlockNote}`
-      : `Resumed after Wave ${g.wave}! Upgrade your keep before Wave ${nextWave}.`;
-  clearTimeout(armoryAutoOpenTimer);
-  armoryAutoOpenTimer = setTimeout(() => {
-    if (game.phase === 'intermission' && !armoryDialog.open && !helpDialog.open && !endDialog.open) {
-      openArmory();
-    }
-  }, bonus > 0 ? 900 : 120);
-}
-
 function syncHud(g) {
   // Wall HP (native <progress>)
   const pct = Math.max(0, Math.min(100, (g.castleHp / g.castleMaxHp) * 100));
@@ -236,14 +217,11 @@ function syncHud(g) {
   hudGold.textContent = g.unlimitedGold ? '∞' : formatCompact(g.gold);
   hudScore.textContent = formatCompact(g.score);
 
-  // Wave status
-  hudWaveLabel.textContent = g.endlessMode ? `Endless Wave ${g.wave}` : `Wave ${g.wave} / ${CAMPAIGN_WAVES}`;
-  if (g.phase === 'playing' && g.waveSchedule) {
-    const remaining =
-      g.waveSchedule.totalCount - g.spawnIndex + g.enemies.filter((e) => e.state !== 'dead').length;
-    hudEnemiesLeft.textContent = `${remaining} invader${remaining === 1 ? '' : 's'} remaining`;
-  } else if (g.phase === 'intermission') {
-    hudEnemiesLeft.textContent = 'Wave cleared — Armory open';
+  // Endless Siege status
+  hudWaveLabel.textContent = `Tier ${g.tier}`;
+  if (g.phase === 'playing') {
+    const alive = g.enemies.filter((e) => e.state !== 'dead').length;
+    hudEnemiesLeft.textContent = `${formatTime(g.elapsed)} · ${alive} invader${alive === 1 ? '' : 's'}`;
   } else {
     hudEnemiesLeft.textContent = 'Prepare your bow';
   }
@@ -273,10 +251,10 @@ function syncHud(g) {
     hudCombo.hidden = true;
   }
 
-  // Konami Code Wave Warp control
+  // Konami Code Tier Warp control
   cheatWarpForm.hidden = !g.unlimitedGold || g.phase === 'title';
   if (g.unlimitedGold && document.activeElement !== cheatWaveInput) {
-    cheatWaveInput.placeholder = `W${g.wave}`;
+    cheatWaveInput.placeholder = `T${g.tier}`;
   }
 
   // Canvas cursor class & AI Focus Fire buttons
@@ -299,7 +277,7 @@ function syncHud(g) {
     btn.tabIndex = active ? 0 : -1;
   }
 
-  // Abilities cooldowns & wave locks
+  // Abilities cooldowns & tier locks
   for (const key of ['volley', 'tar', 'catapult', 'gateslam']) {
     const unlocked = g.isAbilityUnlocked(key);
     const cd = g.cooldowns[key];
@@ -309,9 +287,9 @@ function syncHud(g) {
     abilityBtns[key].classList.toggle('targeting', unlocked && g.targetingAbility === key);
     cdOverlays[key].style.transform = `scaleY(${ratio})`;
     if (!unlocked) {
-      const w = ABILITY_BASE[key].unlockWave;
-      cdTexts[key].textContent = `W${w}`;
-      abilityBtns[key].title = `${ABILITY_BASE[key].name} — Unlocks at Wave ${w}`;
+      const t = ABILITY_BASE[key].unlockWave;
+      cdTexts[key].textContent = `T${t}`;
+      abilityBtns[key].title = `${ABILITY_BASE[key].name} — Unlocks at Tier ${t}`;
     } else {
       cdTexts[key].textContent = cd > 0 ? `${Math.ceil(cd)}s` : '';
       abilityBtns[key].title = abilityBtns[key].dataset.baseTitle || ABILITY_BASE[key].name;
@@ -321,7 +299,6 @@ function syncHud(g) {
   toggleAutoAbilities.checked = g.autoAbilities;
 
   armoryDot.hidden = !g.canAffordAnyUpgrade();
-  btnNextWave.hidden = g.phase !== 'intermission';
   labelSpeed.textContent = `${g.gameSpeed}×`;
   btnSpeed.classList.toggle('active', g.gameSpeed > 1);
   btnSpeed.setAttribute('aria-label', `Game speed: ${g.gameSpeed}x`);
@@ -342,7 +319,7 @@ function renderArmory() {
   const focusAction = prevFocus?.dataset?.action || null;
 
   armoryGold.textContent = game.unlimitedGold ? '∞' : formatCompact(game.gold);
-  btnArmoryNext.hidden = game.phase !== 'intermission';
+  armoryWaveSummary.textContent = `Tier ${game.tier} · ${formatTime(game.elapsed)} — Pause anytime to spend gold and fortify your defenses.`;
 
   const filteredDefs =
     activeArmoryTab === 'all'
@@ -376,7 +353,7 @@ function renderArmory() {
     const lvlEl = document.createElement('span');
     lvlEl.className = 'upgrade-lvl';
     lvlEl.textContent = !unlocked
-      ? `Wave ${def.unlockWave}`
+      ? `Tier ${def.unlockWave}`
       : def.isConsumable
         ? 'Instant'
         : def.isRepeatable
@@ -407,7 +384,7 @@ function renderArmory() {
 
     const actionSpan = document.createElement('span');
     actionSpan.textContent = !unlocked
-      ? `Unlocks Wave ${def.unlockWave}`
+      ? `Unlocks Tier ${def.unlockWave}`
       : maxed
         ? 'Maxed'
         : fullHp
@@ -498,8 +475,8 @@ for (let i = 0; i < armoryTabBtns.length; i++) {
 }
 
 function openArmory() {
-  if (game.phase === 'title' || game.phase === 'victory' || game.phase === 'defeat') return;
-  if (game.phase === 'playing' && !game.paused) {
+  if (game.phase !== 'playing') return;
+  if (!game.paused) {
     game.paused = true;
     pausedByModal = true;
   }
@@ -532,18 +509,16 @@ endDialog.addEventListener('close', () => {
   endDialog.returnValue = '';
 });
 
-function showEndDialog(victory, g) {
+function showEndDialog(_victory, g) {
   const accuracy = g.arrowsFired > 0 ? Math.round((g.arrowsHit / g.arrowsFired) * 100) : 0;
-  endBadge.textContent = victory ? 'VICTORY' : 'KEEP FALLEN';
-  endBadge.classList.toggle('victory', victory);
-  endTitle.textContent = victory ? 'The Bastion Stands!' : `Defeat at Wave ${g.wave}`;
-  endMessage.textContent = victory
-    ? 'You shattered the Ink Legion across all 10 waves. Ready to test your keep in Endless Siege?'
-    : 'Your battlements crumbled under the siege. Refine your upgrades and hold the line!';
+  endBadge.textContent = 'KEEP FALLEN';
+  endBadge.classList.remove('victory');
+  endTitle.textContent = `Fallen at Tier ${g.tier}`;
+  endMessage.textContent = `You held the keep for ${formatTime(g.elapsed)}. Refine your upgrades and push further next run!`;
 
   const statItems = [
     ['FINAL SCORE', g.score.toLocaleString()],
-    ['WAVE REACHED', String(g.wave)],
+    ['TIER / TIME', `Tier ${g.tier} · ${formatTime(g.elapsed)}`],
     ['INVADERS SLAIN', String(g.kills)],
     ['HEADSHOTS / ACCURACY', `${g.headshots} (${accuracy}%)`],
   ];
@@ -561,14 +536,8 @@ function showEndDialog(victory, g) {
   });
   endStats.replaceChildren(...statBoxes);
 
-  btnRetryWave.hidden = victory;
-  btnRetryWave.textContent = `Retry Wave ${g.wave}`;
-  btnEndless.hidden = !victory;
-  btnRestart.className = victory ? 'primary-btn' : 'secondary-btn';
-  btnRestart.textContent = victory ? 'Play Again' : 'New Run';
   if (!endDialog.open) endDialog.showModal();
-  if (!victory) btnRetryWave.focus();
-  else btnEndless.focus();
+  btnRestart.focus();
   updateHighscoreBanner();
 }
 
@@ -644,37 +613,13 @@ cheatWarpForm.addEventListener('submit', (e) => {
   if (helpDialog.open) helpDialog.close();
   if (endDialog.open) endDialog.close();
   pausedByModal = false;
-  game.warpToWave(target);
+  game.warpToTier(target);
   cheatWaveInput.value = '';
   cheatWaveInput.blur();
   syncHud(game);
 });
 
 btnArmory.addEventListener('click', openArmory);
-
-btnArmoryNext.addEventListener('click', () => {
-  pausedByModal = false;
-  armoryDialog.close();
-  if (game.phase === 'intermission') {
-    game.startWave(game.wave + 1);
-  }
-});
-
-btnNextWave.addEventListener('click', () => {
-  if (game.phase === 'intermission') {
-    game.startWave(game.wave + 1);
-  }
-});
-
-btnRetryWave.addEventListener('click', () => {
-  endDialog.close();
-  game.retryCurrentWave();
-});
-
-btnEndless.addEventListener('click', () => {
-  endDialog.close();
-  game.continueEndless();
-});
 
 btnRestart.addEventListener('click', () => {
   endDialog.close();
@@ -785,11 +730,6 @@ window.addEventListener('keydown', (e) => {
 
   if (e.code === 'Space' || e.key === ' ') {
     e.preventDefault();
-    if (game.phase === 'intermission') {
-      if (!e.repeat) game.startWave(game.wave + 1);
-      syncHud(game);
-      return;
-    }
     if (game.phase === 'playing' && !game.paused && !e.repeat && !game.grabbedEnemy) {
       game.targetingAbility = null;
       game.isDrawingBow = true;

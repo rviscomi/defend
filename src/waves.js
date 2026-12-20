@@ -1,176 +1,81 @@
-// Hand-crafted 10-wave campaign + procedural Endless Siege scaling
-const CAMPAIGN = [
-  {
-    title: 'The Vanguard',
-    groups: [
-      { type: 'footman', count: 7, interval: 1.55, delay: 0.4 },
-      { type: 'footman', count: 5, interval: 1.1, delay: 11 },
-    ],
-  },
-  {
-    title: 'Shields & Arrows',
-    groups: [
-      { type: 'shieldbearer', count: 3, interval: 2.6, delay: 0.5 },
-      { type: 'footman', count: 8, interval: 1.3, delay: 2.0 },
-      { type: 'archer', count: 4, interval: 2.2, delay: 7.0 },
-    ],
-  },
-  {
-    title: 'Black Powder Run',
-    groups: [
-      { type: 'footman', count: 7, interval: 1.15, delay: 0.4 },
-      { type: 'sapper', count: 4, interval: 3.1, delay: 3.5 },
-      { type: 'shieldbearer', count: 4, interval: 2.3, delay: 6.0 },
-      { type: 'archer', count: 4, interval: 2.0, delay: 10.5 },
-    ],
-  },
-  {
-    title: 'Scale the Walls',
-    condition: 'headwind',
-    groups: [
-      { type: 'climber', count: 5, interval: 2.2, delay: 0.6 },
-      { type: 'shieldbearer', count: 5, interval: 2.0, delay: 2.5 },
-      { type: 'sapper', count: 4, interval: 2.8, delay: 8.0 },
-      { type: 'archer', count: 5, interval: 1.8, delay: 10.0 },
-      { type: 'footman', count: 8, interval: 0.9, delay: 13.0 },
-    ],
-  },
-  {
-    title: 'The Iron Warlord',
-    condition: 'calm',
-    groups: [
-      { type: 'shieldbearer', count: 4, interval: 2.0, delay: 0.4 },
-      { type: 'ram', count: 1, interval: 1.0, delay: 2.5 },
-      { type: 'archer', count: 5, interval: 1.8, delay: 5.0 },
-      { type: 'footman', count: 9, interval: 1.0, delay: 7.5 },
-      { type: 'warlord', count: 1, interval: 1.0, delay: 12.5 },
-    ],
-  },
-  {
-    title: 'Drums of Siege',
-    condition: 'ironRain',
-    groups: [
-      { type: 'catapult', count: 2, interval: 7.0, delay: 1.0 },
-      { type: 'drummer', count: 2, interval: 8.0, delay: 3.0 },
-      { type: 'shieldbearer', count: 6, interval: 1.8, delay: 0.8 },
-      { type: 'climber', count: 6, interval: 2.0, delay: 5.5 },
-      { type: 'sapper', count: 5, interval: 2.4, delay: 9.0 },
-      { type: 'footman', count: 10, interval: 0.85, delay: 12.0 },
-    ],
-  },
-  {
-    title: 'Twin Rams',
-    condition: 'tailwind',
-    groups: [
-      { type: 'ram', count: 2, interval: 8.5, delay: 0.8 },
-      { type: 'lancer', count: 5, interval: 2.4, delay: 2.0 },
-      { type: 'drummer', count: 2, interval: 9.0, delay: 2.5 },
-      { type: 'shieldbearer', count: 6, interval: 1.6, delay: 1.2 },
-      { type: 'archer', count: 6, interval: 1.5, delay: 4.5 },
-      { type: 'sapper', count: 5, interval: 2.2, delay: 8.0 },
-      { type: 'climber', count: 5, interval: 2.1, delay: 12.0 },
-    ],
-  },
-  {
-    title: 'Crimson Storm',
-    condition: 'bloodMoon',
-    groups: [
-      { type: 'glider', count: 5, interval: 2.4, delay: 1.2 },
-      { type: 'lancer', count: 6, interval: 2.0, delay: 0.8 },
-      { type: 'sapper', count: 7, interval: 1.7, delay: 0.6 },
-      { type: 'climber', count: 6, interval: 1.6, delay: 2.0 },
-      { type: 'drummer', count: 3, interval: 6.5, delay: 3.5 },
-      { type: 'catapult', count: 2, interval: 6.5, delay: 4.0 },
-      { type: 'juggernaut', count: 2, interval: 6.5, delay: 5.5 },
-      { type: 'archer', count: 7, interval: 1.3, delay: 9.5 },
-      { type: 'ram', count: 1, interval: 1.0, delay: 13.0 },
-    ],
-  },
-  {
-    title: 'The Black Legion',
-    condition: 'headwind',
-    groups: [
-      { type: 'juggernaut', count: 4, interval: 4.2, delay: 0.8 },
-      { type: 'glider', count: 6, interval: 2.2, delay: 2.0 },
-      { type: 'lancer', count: 7, interval: 1.8, delay: 1.5 },
-      { type: 'ram', count: 2, interval: 7.0, delay: 0.5 },
-      { type: 'catapult', count: 3, interval: 5.5, delay: 2.5 },
-      { type: 'drummer', count: 3, interval: 6.0, delay: 3.0 },
-      { type: 'sapper', count: 7, interval: 1.6, delay: 6.0 },
-      { type: 'climber', count: 6, interval: 1.5, delay: 8.0 },
-    ],
-  },
-  {
-    title: 'Final Reckoning',
-    condition: 'bloodMoon',
-    groups: [
-      { type: 'warlord', count: 1, interval: 1.0, delay: 1.5 },
-      { type: 'lancer', count: 8, interval: 1.6, delay: 0.8 },
-      { type: 'glider', count: 7, interval: 2.1, delay: 2.5 },
-      { type: 'juggernaut', count: 4, interval: 4.5, delay: 3.5 },
-      { type: 'ram', count: 2, interval: 8.0, delay: 3.0 },
-      { type: 'catapult', count: 3, interval: 6.0, delay: 4.0 },
-      { type: 'drummer', count: 3, interval: 6.0, delay: 4.5 },
-      { type: 'sapper', count: 8, interval: 1.6, delay: 7.0 },
-      { type: 'climber', count: 7, interval: 1.5, delay: 9.5 },
-      { type: 'warlord', count: 1, interval: 1.0, delay: 16.0 },
-    ],
-  },
+// Continuous Endless Siege director: smooth enemy escalation, rotating conditions, and milestone bosses.
+import { TIER_DURATION } from './constants.js';
+
+const CONDITION_ROTATION = ['calm', 'headwind', 'calm', 'ironRain', 'tailwind', 'bloodMoon'];
+
+// Smooth enemy roster introduction by Siege Tier (each tier = TIER_DURATION seconds)
+const ROSTER = [
+  { type: 'footman', minTier: 1, weight: (t) => Math.max(8, 30 - t * 0.8) },
+  { type: 'shieldbearer', minTier: 2, weight: (t) => 10 + Math.min(14, (t - 2) * 1.1) },
+  { type: 'archer', minTier: 2, weight: (t) => 8 + Math.min(12, (t - 2) * 0.9) },
+  { type: 'sapper', minTier: 3, weight: (t) => 7 + Math.min(12, (t - 3) * 0.9) },
+  { type: 'climber', minTier: 4, weight: (t) => 7 + Math.min(11, (t - 4) * 0.8) },
+  { type: 'ram', minTier: 5, weight: (t) => 3 + Math.min(5, (t - 5) * 0.3), maxAlive: (t) => Math.min(5, 1 + Math.floor(t / 5)) },
+  { type: 'catapult', minTier: 6, weight: (t) => 3 + Math.min(5, (t - 6) * 0.3), maxAlive: (t) => Math.min(5, 1 + Math.floor(t / 5)) },
+  { type: 'drummer', minTier: 6, weight: (t) => 2.5 + Math.min(4, (t - 6) * 0.25), maxAlive: (t) => Math.min(5, 1 + Math.floor(t / 4)) },
+  { type: 'lancer', minTier: 7, weight: (t) => 7 + Math.min(13, (t - 7) * 0.9) },
+  { type: 'glider', minTier: 8, weight: (t) => 6 + Math.min(12, (t - 8) * 0.85) },
+  { type: 'juggernaut', minTier: 8, weight: (t) => 4 + Math.min(12, (t - 8) * 0.85), maxAlive: (t) => Math.min(12, 2 + Math.floor(t / 2)) },
 ];
 
-const ENDLESS_CONDITIONS = ['bloodMoon', 'headwind', 'ironRain', 'tailwind'];
+const TIER_MILESTONES = {
+  2: 'Shieldbearers & Archers join the siege',
+  3: 'Sappers rush the gate with powder kegs',
+  4: 'Climbers grapple the battlements',
+  5: 'Battering Rams & the Warlord arrive',
+  6: 'Siege Catapults & War Drummers march',
+  7: 'Armored Lancers charge the line',
+  8: 'Sky Raiders & Iron Juggernauts descend',
+};
 
-export function buildWaveSchedule(waveNum, isHardcore) {
-  const safeWave = Math.max(1, Math.floor(Number(waveNum) || 1));
-  const speedMult = isHardcore ? 0.9 : 1.0;
-  let def;
+export function getTierFromTime(elapsed) {
+  return 1 + Math.floor(Math.max(0, elapsed) / TIER_DURATION);
+}
 
-  if (safeWave <= CAMPAIGN.length) {
-    def = CAMPAIGN[safeWave - 1];
-  } else {
-    const extra = safeWave - CAMPAIGN.length;
-    const isBossWave = safeWave % 3 === 0;
-    const pace = Math.max(0.28, 1 - extra * 0.045);
-    const groups = [
-      { type: 'lancer', count: Math.min(24, 6 + extra * 2), interval: 1.35 * pace, delay: 0.5 },
-      { type: 'glider', count: Math.min(22, 5 + extra * 2), interval: 1.65 * pace, delay: 1.4 },
-      { type: 'juggernaut', count: Math.min(18, 3 + Math.floor(extra * 1.2)), interval: 3.1 * pace, delay: 1.8 },
-      { type: 'footman', count: Math.min(36, 10 + extra * 2), interval: 0.65 * pace, delay: 0.4 },
-      { type: 'shieldbearer', count: Math.min(26, 7 + extra * 2), interval: 1.1 * pace, delay: 1.0 },
-      { type: 'drummer', count: Math.min(5, 2 + Math.floor(extra / 3)), interval: 5.0 * Math.max(0.6, pace), delay: 2.5 },
-      { type: 'archer', count: Math.min(22, 6 + extra * 2), interval: 1.1 * pace, delay: 3.0 },
-      { type: 'sapper', count: Math.min(24, 7 + extra * 2), interval: 1.25 * pace, delay: 4.5 },
-      { type: 'climber', count: Math.min(22, 6 + extra * 2), interval: 1.25 * pace, delay: 6.0 },
-      { type: 'ram', count: Math.min(4, 2 + Math.floor(extra / 3)), interval: 5.5 * pace, delay: 3.5 },
-      { type: 'catapult', count: Math.min(4, 2 + Math.floor(extra / 3)), interval: Math.max(4.0, 5.5 * pace), delay: 4.5 },
-    ];
-    if (isBossWave) {
-      groups.push({ type: 'warlord', count: Math.min(4, 1 + Math.floor(extra / 4)), interval: 5.5, delay: 5.5 });
-    }
-    def = {
-      title: isBossWave ? `Endless Warlord Wave ${safeWave}` : `Endless Siege ${safeWave}`,
-      condition: ENDLESS_CONDITIONS[(extra - 1) % ENDLESS_CONDITIONS.length],
-      groups,
-    };
+export function getConditionForTier(tier) {
+  if (tier < 4) return 'calm';
+  const idx = (tier - 4) % CONDITION_ROTATION.length;
+  return CONDITION_ROTATION[idx] || 'calm';
+}
+
+export function getTierSubtitle(tier) {
+  if (TIER_MILESTONES[tier]) return TIER_MILESTONES[tier];
+  if (tier >= 5 && (tier - 5) % 3 === 0) return 'A Warlord Boss joins the assault';
+  return 'The legion grows stronger';
+}
+
+export function getSpawnInterval(elapsed, isHardcore) {
+  // Smoothly tighten spawn cadence over time without abrupt wave cliffs
+  const base = 1.48 / (1 + Math.max(0, elapsed) / 95);
+  const diffMult = isHardcore ? 0.86 : 1.0;
+  const jitter = 0.78 + Math.random() * 0.44;
+  return Math.max(0.16, base * diffMult) * jitter;
+}
+
+export function getBossCountForTier(tier) {
+  if (tier < 5 || (tier - 5) % 3 !== 0) return 0;
+  return Math.min(4, 1 + Math.floor((tier - 5) / 9));
+}
+
+export function pickEnemyType(tier, aliveCounts = {}) {
+  const safeTier = Math.max(1, tier);
+  const eligible = [];
+  let totalWeight = 0;
+
+  for (const entry of ROSTER) {
+    if (safeTier < entry.minTier) continue;
+    if (entry.maxAlive && (aliveCounts[entry.type] || 0) >= entry.maxAlive(safeTier)) continue;
+    const w = entry.weight(safeTier);
+    if (w <= 0) continue;
+    eligible.push({ type: entry.type, weight: w });
+    totalWeight += w;
   }
 
-  const events = [];
-  for (const g of def.groups) {
-    // Never double single-unit bosses or rams in Hardcore
-    const count = isHardcore && g.count >= 3 ? Math.round(g.count * 1.15) : g.count;
-    for (let i = 0; i < count; i++) {
-      events.push({
-        time: (g.delay + i * g.interval) * speedMult,
-        type: g.type,
-      });
-    }
+  if (eligible.length === 0) return 'footman';
+  let roll = Math.random() * totalWeight;
+  for (const item of eligible) {
+    roll -= item.weight;
+    if (roll <= 0) return item.type;
   }
-  events.sort((a, b) => a.time - b.time);
-
-  return {
-    title: def.title,
-    condition: def.condition || 'calm',
-    events,
-    totalCount: events.length,
-  };
+  return eligible[eligible.length - 1].type;
 }

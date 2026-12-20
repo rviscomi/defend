@@ -2,7 +2,6 @@ import {
   ABILITY_BASE,
   AUTO_ABILITY_COSTS,
   AUTOFIRE_BOW_COST,
-  CAMPAIGN_WAVES,
   CASTLE_TOP_Y,
   CASTLE_X,
   formatCompact,
@@ -11,12 +10,20 @@ import {
   PERFECT_OVERDRAW_RANK,
   RIGHT_BARRIER_X,
   SIEGE_CONDITIONS,
+  TIER_DURATION,
   UPGRADE_DEFS,
   WORLD_W,
 } from './constants.js';
 import { sound } from './audio.js';
 import { Enemy, FloatingText, Particle, Pikeman, Projectile, TarPool } from './entities.js';
-import { buildWaveSchedule } from './waves.js';
+import {
+  getBossCountForTier,
+  getConditionForTier,
+  getSpawnInterval,
+  getTierFromTime,
+  getTierSubtitle,
+  pickEnemyType,
+} from './waves.js';
 
 const STORAGE_KEY = 'stick_bastion_records_v1';
 const SAVE_KEY = 'stick_bastion_save_v1';
@@ -24,22 +31,22 @@ export const GAME_SPEED_STEPS = [1, 2, 4, 8];
 
 export class Game {
   constructor(callbacks) {
-    this.callbacks = callbacks; // { onHudUpdate, onWaveBanner, onWaveClear, onGameEnd }
+    this.callbacks = callbacks; // { onHudUpdate, onWaveBanner, onGameEnd }
     this.reset('standard', true);
   }
 
   reset(difficulty = 'standard', stayOnTitle = false) {
     this.difficulty = difficulty;
     this.isHardcore = difficulty === 'hardcore';
-    this.phase = stayOnTitle ? 'title' : 'playing'; // title | playing | intermission | victory | defeat
+    this.phase = stayOnTitle ? 'title' : 'playing'; // title | playing | defeat
     this.paused = false;
-    this.endlessMode = false;
 
     this.elapsed = 0;
-    this.wave = 1;
-    this.waveTimer = 0;
-    this.waveSchedule = null;
-    this.spawnIndex = 0;
+    this.tier = 1;
+    this.spawnTimer = 0.7;
+    this.pendingBosses = 0;
+    this.bossSpawnTimer = 0;
+    this.autoSaveTimer = 0;
 
     this.castleMaxHp = this.isHardcore ? 440 : 500;
     this.castleHp = this.castleMaxHp;
@@ -91,7 +98,6 @@ export class Game {
     this.sunfireBeams = []; // active visual beams [{ x, y, life }]
     this.sunfireTick = 0;
     this.overdrawTimer = 0;
-    this.waveSnapshot = null;
 
     this.activeTool = 'bow'; // Longbow is always primary; Right-Click handles Grab & Fling
     this.targetingAbility = null; // null | 'volley' | 'catapult'
@@ -132,9 +138,13 @@ export class Game {
     this.wallHitFlash = 0;
 
     if (!stayOnTitle) {
-      this.startWave(1);
+      this.startRun();
     }
     this.callbacks.onHudUpdate(this);
+  }
+
+  getContinuousTier() {
+    return 1 + Math.max(0, this.elapsed) / TIER_DURATION;
   }
 
   getBowOrigin() {
@@ -206,9 +216,8 @@ export class Game {
     if (!def) return 9999;
     const lvl = this.upgrades[id] || 0;
     if (def.isConsumable) {
-      const effectiveWave = this.phase === 'intermission' ? this.wave + 1 : this.wave;
-      const wavesSinceUnlock = Math.max(0, effectiveWave - (def.unlockWave || 1));
-      return Math.round(def.baseCost * Math.pow(1.07, wavesSinceUnlock));
+      const tiersSinceUnlock = Math.max(0, this.tier - (def.unlockWave || 1));
+      return Math.round(def.baseCost * Math.pow(1.07, tiersSinceUnlock));
     }
     return Math.round(def.baseCost * Math.pow(def.costScale, lvl));
   }
@@ -250,17 +259,26 @@ export class Game {
     this.gold = Math.max(this.gold, 999999999);
     sound.playVictory();
     this.saveRun();
-    this.callbacks.onWaveBanner('KONAMI CODE!', 'Unlimited Gold & Wave Warp Unlocked');
+    this.callbacks.onWaveBanner('KONAMI CODE!', 'Unlimited Gold & Tier Warp Unlocked');
     this.callbacks.onHudUpdate(this);
   }
 
-  warpToWave(waveNum) {
+  warpToTier(tierNum) {
     if (!this.unlimitedGold) return false;
-    const target = Math.max(1, Math.min(999, Math.floor(Number(waveNum) || 1)));
-    this.endlessMode = target > CAMPAIGN_WAVES;
+    const target = Math.max(1, Math.min(999, Math.floor(Number(tierNum) || 1)));
+    this.tier = target;
+    this.elapsed = (target - 1) * TIER_DURATION;
+    this.condition = SIEGE_CONDITIONS[getConditionForTier(target)] || SIEGE_CONDITIONS.calm;
+    this.spawnTimer = 0.45;
+    this.pendingBosses = getBossCountForTier(target);
+    this.bossSpawnTimer = 2.0;
     this.paused = false;
     this.castleHp = this.castleMaxHp;
-    this.startWave(target);
+    sound.playWaveHorn();
+    this.saveRun();
+    const condLabel = this.condition.label ? ` · ${this.condition.label}` : '';
+    this.callbacks.onWaveBanner(`TIER ${target}`, `${getTierSubtitle(target)}${condLabel}`);
+    this.callbacks.onHudUpdate(this);
     return true;
   }
 
@@ -268,8 +286,7 @@ export class Game {
     const cfg = ABILITY_BASE[key];
     if (!cfg) return false;
     if (this.unlimitedGold) return true;
-    const effectiveWave = this.phase === 'intermission' ? this.wave + 1 : this.wave;
-    return effectiveWave >= (cfg.unlockWave || 1);
+    return this.tier >= (cfg.unlockWave || 1);
   }
 
   isUpgradeUnlocked(id) {
@@ -277,9 +294,7 @@ export class Game {
     if (!def) return false;
     if (this.unlimitedGold) return true;
     if ((this.upgrades[id] || 0) > 0) return true;
-    // During intermission after Wave X, items for Wave X+1 unlock so you can prep for the upcoming wave!
-    const effectiveWave = this.phase === 'intermission' ? this.wave + 1 : this.wave;
-    return effectiveWave >= (def.unlockWave || 1);
+    return this.tier >= (def.unlockWave || 1);
   }
 
   canAffordAnyUpgrade() {
@@ -377,68 +392,20 @@ export class Game {
       p.attackRate = p.isChampion
         ? Math.max(0.7, 1.05 - Math.min(0.35, lvl * 0.02))
         : Math.max(0.5, 0.78 - Math.min(0.28, lvl * 0.025));
-      if (!p.alive && this.phase === 'intermission') {
-        p.alive = true;
-        p.hp = p.maxHp;
-        p.x = CASTLE_X + 12;
-      }
     }
   }
 
-  startWave(waveNum) {
-    // Snapshot state at wave start so player can retry this wave on defeat
-    this.waveSnapshot = structuredClone({
-      wave: waveNum,
-      endlessMode: this.endlessMode,
-      castleMaxHp: this.castleMaxHp,
-      castleHp: Math.max(Math.round(this.castleMaxHp * 0.5), this.castleHp),
-      gold: this.gold,
-      score: this.score,
-      kills: this.kills,
-      headshots: this.headshots,
-      flings: this.flings,
-      arrowsFired: this.arrowsFired,
-      arrowsHit: this.arrowsHit,
-      upgrades: this.upgrades,
-    });
-
-    this.wave = waveNum;
+  startRun() {
     this.phase = 'playing';
-    this.waveTimer = 0;
-    this.spawnIndex = 0;
-    this.waveSchedule = buildWaveSchedule(waveNum, this.isHardcore);
-    this.condition = SIEGE_CONDITIONS[this.waveSchedule.condition] || SIEGE_CONDITIONS.calm;
-
-    // Clear leftover entities/projectiles/pools cleanly
-    this.enemies = [];
-    this.projectiles = [];
-    this.tarPools = [];
-    this.particles = [];
-    this.floatingTexts = [];
-    this.grabbedEnemy = null;
-    this.hoveredEnemy = null;
-    this.grabSamples = [];
-    this.targetingAbility = null;
-    this.isDrawingBow = false;
-    this.bowPower = 0.35;
-    this.overdrawTimer = 0;
-    this.spaceAutofire = false;
-    this.spaceAutofired = false;
-    this.autoGoldWarnTimer = 0;
     this.paused = false;
-    this.combo = 0;
-    this.comboTimer = 0;
-    this.warhornTimer = 0;
-    this.wallDamageCooldown = 0;
-    this.shakeTime = 0;
-    this.shakeIntensity = 0;
-    this.wallHitFlash = 0;
-    this.cooldowns = { volley: 0, tar: 0, catapult: 0, gateslam: 0 };
-    this.shockwaves = [];
-    this.bellWaves = [];
-    this.sunfireBeams = [];
+    this.tier = 1;
+    this.elapsed = 0;
+    this.spawnTimer = 0.7;
+    this.pendingBosses = 0;
+    this.bossSpawnTimer = 0;
+    this.autoSaveTimer = 0;
+    this.condition = SIEGE_CONDITIONS.calm;
 
-    // Sync & respawn / heal pikemen (including Giant Royal Champions) at start of wave
     this.syncPikemen();
     for (const p of this.pikemen) {
       p.alive = true;
@@ -449,42 +416,51 @@ export class Game {
 
     sound.playWaveHorn();
     this.saveRun();
-    const sub = this.condition.label
-      ? `${this.waveSchedule.title} · ${this.condition.label}`
-      : this.waveSchedule.title;
-    this.callbacks.onWaveBanner(`WAVE ${waveNum}`, sub);
+    this.callbacks.onWaveBanner('ENDLESS SIEGE', 'Hold the keep — press U anytime to upgrade');
     this.callbacks.onHudUpdate(this);
   }
 
-  retryCurrentWave() {
-    if (!this.waveSnapshot) {
-      this.reset(this.difficulty, false);
-      return;
-    }
-    const snap = structuredClone(this.waveSnapshot);
-    this.endlessMode = snap.endlessMode;
-    this.castleMaxHp = snap.castleMaxHp;
-    this.castleHp = snap.castleHp;
-    this.gold = snap.gold;
-    this.score = snap.score;
-    this.kills = snap.kills;
-    this.headshots = snap.headshots;
-    this.flings = snap.flings;
-    this.arrowsFired = snap.arrowsFired;
-    this.arrowsHit = snap.arrowsHit;
-    this.upgrades = snap.upgrades;
-    this.pikemen = [];
-    this.syncPikemen();
-    this.startWave(snap.wave);
-  }
+  handleTierAdvance(newTier) {
+    this.tier = newTier;
+    const prevCond = this.condition;
+    this.condition = SIEGE_CONDITIONS[getConditionForTier(newTier)] || SIEGE_CONDITIONS.calm;
 
-  continueEndless() {
-    this.endlessMode = true;
-    this.startWave(this.wave + 1);
+    // Periodic Treasury bounty keeps the economy flowing seamlessly with no wave breaks
+    const tLvl = this.upgrades.treasury || 0;
+    const treasuryBonus = tLvl > 0 ? Math.round(40 * Math.pow(1.2, tLvl - 1) * tLvl) : 0;
+    const bonus = 20 + newTier * 7 + treasuryBonus;
+    this.gold += bonus;
+    this.score += 300 * newTier;
+    this.floatingTexts.push(
+      new FloatingText(CASTLE_X + 60, CASTLE_TOP_Y - 76, `TIER ${newTier} +${formatCompact(bonus)}g`, '#9c670b', 1.15)
+    );
+
+    const bosses = getBossCountForTier(newTier);
+    if (bosses > 0) {
+      this.pendingBosses += bosses;
+      this.bossSpawnTimer = 2.0;
+    }
+
+    const newlyUnlocked = [
+      ...Object.values(ABILITY_BASE).filter((a) => (a.unlockWave || 1) === newTier).map((a) => a.name),
+      ...UPGRADE_DEFS.filter((u) => (u.unlockWave || 1) === newTier).map((u) => u.name),
+    ];
+
+    const condChanged = this.condition.id !== prevCond.id && this.condition.label;
+    if (bosses > 0 || condChanged || newlyUnlocked.length > 0 || newTier <= 8 || newTier % 5 === 0) {
+      const parts = [getTierSubtitle(newTier)];
+      if (condChanged) parts.push(this.condition.label);
+      if (newlyUnlocked.length > 0) parts.push(`Unlocked: ${newlyUnlocked.join(', ')}`);
+      if (bosses > 0 || condChanged) sound.playWaveHorn();
+      this.callbacks.onWaveBanner(`TIER ${newTier}`, parts.join(' · '));
+    }
+
+    this.saveRecord();
+    this.saveRun();
   }
 
   update(dt) {
-    if (this.phase === 'title' || this.phase === 'victory' || this.phase === 'defeat' || this.paused) {
+    if (this.phase === 'title' || this.phase === 'defeat' || this.paused) {
       return;
     }
 
@@ -552,15 +528,39 @@ export class Game {
       this.overdrawTimer = 0;
     }
 
-    // Spawn enemies from schedule
-    if (this.phase === 'playing' && this.waveSchedule) {
-      this.waveTimer += step;
-      while (
-        this.spawnIndex < this.waveSchedule.events.length &&
-        this.waveSchedule.events[this.spawnIndex].time <= this.waveTimer
-      ) {
-        const ev = this.waveSchedule.events[this.spawnIndex++];
-        this.enemies.push(new Enemy(ev.type, this.wave, this.isHardcore));
+    // Continuous Endless Siege tier escalation & enemy spawning
+    if (this.phase === 'playing') {
+      const nextTier = getTierFromTime(this.elapsed);
+      if (nextTier > this.tier) {
+        this.handleTierAdvance(nextTier);
+      }
+
+      const continuousTier = this.getContinuousTier();
+      this.spawnTimer -= step;
+      if (this.spawnTimer <= 0) {
+        const aliveCounts = {};
+        for (const e of this.enemies) {
+          if (e.state === 'dead') continue;
+          aliveCounts[e.type] = (aliveCounts[e.type] || 0) + 1;
+        }
+        const type = pickEnemyType(this.tier, aliveCounts);
+        this.enemies.push(new Enemy(type, continuousTier, this.isHardcore));
+        this.spawnTimer = getSpawnInterval(this.elapsed, this.isHardcore);
+      }
+
+      if (this.pendingBosses > 0) {
+        this.bossSpawnTimer -= step;
+        if (this.bossSpawnTimer <= 0) {
+          this.pendingBosses--;
+          this.bossSpawnTimer = 6.5;
+          this.enemies.push(new Enemy('warlord', continuousTier, this.isHardcore));
+        }
+      }
+
+      this.autoSaveTimer += step;
+      if (this.autoSaveTimer >= 10) {
+        this.autoSaveTimer = 0;
+        this.saveRun();
       }
     }
 
@@ -592,15 +592,6 @@ export class Game {
     this.updateEnemies(step);
     this.updateProjectiles(step);
     this.updateParticlesAndText(step);
-
-    // Check wave completion
-    if (this.phase === 'playing' && this.waveSchedule) {
-      const allSpawned = this.spawnIndex >= this.waveSchedule.events.length;
-      const aliveCount = this.enemies.filter((e) => e.state !== 'dead').length;
-      if (allSpawned && aliveCount === 0) {
-        this.handleWaveCleared();
-      }
-    }
   }
 
   setGameSpeed(speed) {
@@ -1045,8 +1036,8 @@ export class Game {
   triggerCataclysm() {
     const vet = this.getVeteranMultiplier();
     const abilityScale = Math.pow(1.25, this.upgrades.abilities) * this.getBrazierFireMult();
-    const waveScale = Math.pow(1.12, Math.max(0, this.wave - 10));
-    const totalScale = vet * abilityScale * waveScale;
+    const tierScale = Math.pow(1.12, Math.max(0, this.tier - 10));
+    const totalScale = vet * abilityScale * tierScale;
     sound.playExplosion(true);
     this.triggerShake(14, 0.5);
     this.floatingTexts.push(new FloatingText(WORLD_W * 0.52, 180, 'RAIN OF RUIN!', '#c2352b', 1.5));
@@ -1908,35 +1899,10 @@ export class Game {
     if (this.castleHp <= 0) {
       this.phase = 'defeat';
       sound.playDefeat();
+      this.clearSavedRun();
       this.saveRecord();
       this.callbacks.onGameEnd(false, this);
     }
-  }
-
-  handleWaveCleared() {
-    const tLvl = this.upgrades.treasury || 0;
-    const treasuryBonus = tLvl > 0 ? Math.round(40 * Math.pow(1.2, tLvl - 1) * tLvl) : 0;
-    const bonus = 20 + this.wave * 7 + treasuryBonus;
-    this.gold += bonus;
-    this.score += 300 * this.wave;
-    this.saveRecord();
-
-    if (this.wave === CAMPAIGN_WAVES && !this.endlessMode) {
-      this.phase = 'victory';
-      sound.playVictory();
-      this.callbacks.onGameEnd(true, this);
-      return;
-    }
-
-    this.isDrawingBow = false;
-    this.spaceAutofire = false;
-    this.spaceAutofired = false;
-    this.autoGoldWarnTimer = 0;
-    this.phase = 'intermission';
-    this.saveRun();
-    sound.playVictory();
-    this.callbacks.onWaveBanner(`WAVE ${this.wave} CLEARED!`, `+${formatCompact(bonus)} Gold Treasury Bonus`);
-    this.callbacks.onWaveClear(this, bonus);
   }
 
   // --- Player Input Handlers ---
@@ -2307,13 +2273,13 @@ export class Game {
   }
 
   saveRun() {
-    if (this.phase === 'title') return;
+    if (this.phase !== 'playing') return;
     try {
       const payload = {
         difficulty: this.difficulty,
-        phase: this.phase === 'intermission' ? 'intermission' : 'playing',
-        wave: this.wave,
-        endlessMode: this.endlessMode,
+        phase: 'playing',
+        tier: this.tier,
+        elapsed: this.elapsed,
         castleMaxHp: this.castleMaxHp,
         castleHp: Math.ceil(this.castleHp),
         gold: this.gold,
@@ -2330,23 +2296,6 @@ export class Game {
         upgrades: this.upgrades,
         savedAt: Date.now(),
       };
-      // If mid-wave (or defeat), save the pre-wave snapshot cleanly (prevents maxHP corruption & gold farming)
-      if (this.phase !== 'intermission' && this.waveSnapshot) {
-        Object.assign(payload, {
-          wave: this.waveSnapshot.wave,
-          endlessMode: this.waveSnapshot.endlessMode,
-          castleMaxHp: this.waveSnapshot.castleMaxHp,
-          castleHp: this.waveSnapshot.castleHp,
-          gold: this.waveSnapshot.gold,
-          score: this.waveSnapshot.score,
-          kills: this.waveSnapshot.kills,
-          headshots: this.waveSnapshot.headshots,
-          flings: this.waveSnapshot.flings,
-          arrowsFired: this.waveSnapshot.arrowsFired,
-          arrowsHit: this.waveSnapshot.arrowsHit,
-          upgrades: this.waveSnapshot.upgrades,
-        });
-      }
       localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore storage quota / private mode issues
@@ -2358,7 +2307,7 @@ export class Game {
       const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return null;
       const data = JSON.parse(raw);
-      if (!data || typeof data.wave !== 'number' || !data.upgrades) return null;
+      if (!data || (typeof data.tier !== 'number' && typeof data.wave !== 'number') || !data.upgrades) return null;
       return data;
     } catch {
       return null;
@@ -2377,7 +2326,6 @@ export class Game {
     const data = this.loadSavedRun();
     if (!data) return false;
     this.reset(data.difficulty || 'standard', true);
-    this.endlessMode = Boolean(data.endlessMode);
     this.castleMaxHp = data.castleMaxHp || this.castleMaxHp;
     this.castleHp = Math.min(this.castleMaxHp, data.castleHp || this.castleMaxHp);
     this.gold = data.gold ?? this.gold;
@@ -2397,15 +2345,18 @@ export class Game {
     this.pikemen = [];
     this.syncPikemen();
 
-    const safeWave = Math.max(1, Math.floor(Number(data.wave) || 1));
-    if (data.phase === 'intermission') {
-      this.wave = safeWave;
-      this.phase = 'intermission';
-      this.callbacks.onWaveClear(this, 0);
-      this.callbacks.onHudUpdate(this);
-    } else {
-      this.startWave(safeWave);
-    }
+    const safeTier = Math.max(1, Math.floor(Number(data.tier ?? data.wave) || 1));
+    this.tier = safeTier;
+    this.elapsed = typeof data.elapsed === 'number' && Number.isFinite(data.elapsed)
+      ? Math.max((safeTier - 1) * TIER_DURATION, data.elapsed)
+      : (safeTier - 1) * TIER_DURATION;
+    this.condition = SIEGE_CONDITIONS[getConditionForTier(safeTier)] || SIEGE_CONDITIONS.calm;
+    this.phase = 'playing';
+    this.paused = false;
+    this.spawnTimer = 0.8;
+    sound.playWaveHorn();
+    this.callbacks.onWaveBanner(`TIER ${safeTier}`, 'Run resumed — hold the line!');
+    this.callbacks.onHudUpdate(this);
     return true;
   }
 
@@ -2415,7 +2366,8 @@ export class Game {
       const prev = this.loadRecord();
       const next = {
         bestScore: Math.max(prev.bestScore, this.score),
-        bestWave: Math.max(prev.bestWave, this.wave),
+        bestTier: Math.max(prev.bestTier, this.tier),
+        bestTime: Math.max(prev.bestTime, Math.floor(this.elapsed)),
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     } catch {
@@ -2426,11 +2378,15 @@ export class Game {
   loadRecord() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return { bestScore: 0, bestWave: 0 };
+      if (!raw) return { bestScore: 0, bestTier: 0, bestTime: 0 };
       const parsed = JSON.parse(raw);
-      return { bestScore: parsed.bestScore || 0, bestWave: parsed.bestWave || 0 };
+      return {
+        bestScore: parsed.bestScore || 0,
+        bestTier: parsed.bestTier || parsed.bestWave || 0,
+        bestTime: parsed.bestTime || 0,
+      };
     } catch {
-      return { bestScore: 0, bestWave: 0 };
+      return { bestScore: 0, bestTier: 0, bestTime: 0 };
     }
   }
 }

@@ -108,7 +108,7 @@ export class Renderer {
     const isBloodMoon = game.condition?.id === 'bloodMoon';
     const moodIdx = isBloodMoon
       ? SKY_MOODS.length - 1
-      : Math.min(SKY_MOODS.length - 1, Math.floor((game.wave - 1) / 2));
+      : Math.min(SKY_MOODS.length - 1, Math.floor((game.tier - 1) / 2));
     const mood = SKY_MOODS[moodIdx];
 
     const grad = ctx.createLinearGradient(0, 0, 0, GROUND_Y);

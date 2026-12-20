@@ -41,7 +41,7 @@
 
       <div class="hud-group hud-wave">
         <div class="wave-badge">
-          <span class="wave-label" id="hud-wave-label">Wave 1 / 10</span>
+          <span class="wave-label" id="hud-wave-label">Tier 1</span>
           <span class="wave-sub" id="hud-enemies-left">Prepare your bow</span>
         </div>
         <div class="condition-badge" id="hud-condition" hidden>
@@ -51,8 +51,8 @@
           <span id="hud-combo-text">2× Combo</span>
         </div>
         <form class="cheat-warp" id="cheat-warp" hidden>
-          <label for="cheat-wave-input" class="sr-only">Skip to wave</label>
-          <input type="number" id="cheat-wave-input" class="cheat-wave-input num" min="1" max="999" placeholder="Wave" title="Skip to any wave (Konami Cheat)">
+          <label for="cheat-wave-input" class="sr-only">Skip to tier</label>
+          <input type="number" id="cheat-wave-input" class="cheat-wave-input num" min="1" max="999" placeholder="Tier" title="Skip to any siege tier (Konami Cheat)">
           <button type="submit" class="cheat-warp-btn">Go</button>
         </form>
       </div>
@@ -107,8 +107,8 @@
 
       <!-- Live Announcement Banner -->
       <div class="wave-banner" id="wave-banner" aria-live="polite" hidden>
-        <div class="wave-banner-title" id="wave-banner-title">Wave 1</div>
-        <div class="wave-banner-sub" id="wave-banner-sub">The Vanguard Approaches</div>
+        <div class="wave-banner-title" id="wave-banner-title">Endless Siege</div>
+        <div class="wave-banner-sub" id="wave-banner-sub">Hold the keep</div>
       </div>
 
       <!-- Start Overlay (Title Screen) -->
@@ -249,12 +249,6 @@
           <span class="tool-name">Armory</span>
           <span class="badge-dot" id="armory-dot" aria-label="Upgrades available" hidden></span>
         </button>
-        <button type="button" class="next-wave-btn" id="btn-next-wave" hidden>
-          Next Wave
-          <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M4 10h12m-4-4 4 4-4 4"/>
-          </svg>
-        </button>
       </div>
     </footer>
   </div>
@@ -264,7 +258,7 @@
     <div class="dialog-header">
       <div>
         <h2 id="armory-title" class="dialog-heading">Quartermaster's Armory</h2>
-        <p class="dialog-sub" id="armory-wave-summary">Spend gold to fortify your defenses before the next assault.</p>
+        <p class="dialog-sub" id="armory-wave-summary">Pause anytime to spend gold and fortify your defenses.</p>
       </div>
       <div class="armory-treasury">
         <svg class="ui-icon coin-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -285,8 +279,7 @@
     <div class="upgrade-ledger" id="upgrade-grid" role="tabpanel" aria-labelledby="tab-all"></div>
 
     <div class="dialog-footer">
-      <button type="button" class="secondary-btn" id="btn-armory-close" command="close" commandfor="armory-dialog">Close</button>
-      <button type="button" class="primary-btn" id="btn-armory-next" autofocus>Start Next Wave</button>
+      <button type="button" class="primary-btn" id="btn-armory-close" command="close" commandfor="armory-dialog" autofocus>Back to Battle</button>
     </div>
   </dialog>
 
@@ -338,18 +331,16 @@
     </div>
   </dialog>
 
-  <!-- Game Over / Victory Modal -->
+  <!-- Game Over Modal -->
   <dialog id="end-dialog" class="sketch-dialog end-dialog" aria-labelledby="end-title" closedby="none">
     <div class="end-status" id="end-badge">Keep Fallen</div>
-    <h2 id="end-title" class="dialog-heading">Defeat at Wave 4</h2>
+    <h2 id="end-title" class="dialog-heading">Fallen at Tier 1</h2>
     <p class="end-message" id="end-message">The ink legions breached your battlements.</p>
 
     <div class="end-stats num" id="end-stats"></div>
 
     <div class="dialog-footer end-actions">
-      <button type="button" class="primary-btn" id="btn-retry-wave" hidden>Retry Wave</button>
-      <button type="button" class="secondary-btn" id="btn-endless" hidden>Continue Endless Siege</button>
-      <button type="button" class="secondary-btn" id="btn-restart">New Run</button>
+      <button type="button" class="primary-btn" id="btn-restart" autofocus>New Run</button>
     </div>
   </dialog>
 

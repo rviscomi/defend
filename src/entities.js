@@ -9,7 +9,7 @@ export class Enemy {
     this.type = type;
     this.spec = spec;
 
-    // Scale HP, damage, and gold across waves with balanced Endless (Wave 11+) progression
+  // Scale HP, damage, and gold continuously across Siege Tiers (10+ scales exponentially)
     const campaignScale = 1 + Math.max(0, Math.min(waveNum, 10) - 1) * 0.17;
     const endlessExtra = Math.max(0, waveNum - 10);
     const endlessHpMult = endlessExtra > 0 ? Math.pow(1.17, endlessExtra) : 1.0;

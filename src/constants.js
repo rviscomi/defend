@@ -7,7 +7,7 @@ export const CASTLE_X = 185; // Front wall line of the castle
 export const CASTLE_TOP_Y = 330; // Battlement platform Y
 export const GRAVITY = 980; // px/s^2
 
-export const CAMPAIGN_WAVES = 10;
+export const TIER_DURATION = 25; // Seconds of combat per Siege Tier escalation
 
 const COMPACT_UNITS = [
   [1e21, 'Sx'],
@@ -383,7 +383,7 @@ export const UPGRADE_DEFS = [
     baseCost: 120,
     costScale: 1.65,
     desc: (lvl) =>
-      `Gilded vault: ×${formatMult(Math.pow(1.14, lvl + 1))} compounding kill gold${lvl > 0 ? ` (now ×${formatMult(Math.pow(1.14, lvl))})` : ''} & scaling wave bonus.`,
+      `Gilded vault: ×${formatMult(Math.pow(1.14, lvl + 1))} compounding kill gold${lvl > 0 ? ` (now ×${formatMult(Math.pow(1.14, lvl))})` : ''} & scaling Tier bounty.`,
   },
   {
     id: 'towerArchers',

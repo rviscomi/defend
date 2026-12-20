@@ -869,14 +869,9 @@ export class Renderer {
       ctx.beginPath();
       ctx.arc(10, -28, 9, -Math.PI * 0.4, Math.PI * 0.4);
       ctx.stroke();
-      // Mini HP bar when damaged
-      if (archerState && archerState.hp < archerState.maxHp) {
-        const bw = 20;
-        const pct = Math.max(0, archerState.hp / archerState.maxHp);
-        ctx.fillStyle = 'rgba(30, 27, 24, 0.72)';
-        ctx.fillRect(-bw * 0.5, -52, bw, 3.5);
-        ctx.fillStyle = pct > 0.45 ? '#28568a' : '#c2352b';
-        ctx.fillRect(-bw * 0.5, -52, bw * pct, 3.5);
+      // Blue HP bar (always visible for defenders)
+      if (archerState && archerState.maxHp > 0) {
+        this._drawMiniBar(ctx, 0, -52, 22, archerState.hp / archerState.maxHp, '#28568a');
       }
       ctx.restore();
     }
@@ -1029,10 +1024,8 @@ export class Renderer {
         }
       }
 
-      // HP bar (always show for Giant Champion, or when injured for regular pikemen)
-      if (p.isChampion || p.hp < p.maxHp) {
-        this._drawMiniBar(ctx, 0, -58 * s, p.isChampion ? 56 : 28, p.hp / p.maxHp, p.isChampion ? '#e9b23b' : '#28568a');
-      }
+      // Blue HP bar (always visible for defenders)
+      this._drawMiniBar(ctx, 0, -58 * s, p.isChampion ? 56 : 28, p.hp / p.maxHp, '#28568a');
       ctx.restore();
     }
   }

@@ -259,18 +259,18 @@ export const UPGRADE_DEFS = [
     costScale: 1.55,
     desc: (lvl) => {
       if (lvl === 0) {
-        return '×1.22 compounding arrow dmg per rank. Unlocks Pierce (3), Fire (4), Twin (5), Triple (6), Quad Explosive (7)!';
+        return '×1.22 compounding arrow dmg per rank. Unlocks Fire (4), Twin (5), Triple (6), Quad Volley (7)!';
       }
       const milestones = {
         1: 'Next: ×1.22 dmg & faster draw',
-        2: 'Next: ×1.22 dmg + Piercing arrows',
+        2: 'Next: ×1.22 dmg & faster draw',
         3: 'Next: ×1.22 dmg + Flaming broadheads',
         4: 'Next: ×1.22 dmg + Twin Shot (2 arrows)',
-        5: 'Next: ×1.22 dmg + Triple Fan & Pierce 2',
-        6: 'Next: ×1.22 dmg + Quad Explosive Fire-Arrows!',
+        5: 'Next: ×1.22 dmg + Triple Fan',
+        6: 'Next: ×1.22 dmg + Quad Fire-Arrows!',
       };
       const mult = formatMult(Math.pow(1.22, lvl));
-      const perks = `×${mult} dmg${lvl >= 3 ? `, Pierce ${lvl >= 6 ? 2 : 1}` : ''}${lvl >= 7 ? ', Quad Explosive' : lvl >= 6 ? ', Triple Fan' : lvl >= 5 ? ', Twin Shot' : ''}`;
+      const perks = `×${mult} dmg${lvl >= 7 ? ', Quad Fire-Arrows' : lvl >= 6 ? ', Triple Fan' : lvl >= 5 ? ', Twin Shot' : lvl >= 4 ? ', Fire Arrows' : ''}`;
       return `Active: ${perks}. ${milestones[lvl] || 'Next: ×1.22 compounding arrow dmg.'}`;
     },
   },

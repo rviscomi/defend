@@ -1032,7 +1032,7 @@ export class Game {
           damage: Math.round((isBoulder ? 260 : 150) * totalScale),
           owner: 'ability',
           kind: isBoulder ? 'fireBomb' : 'fireArrow',
-          pierce: isBoulder ? 0 : 2,
+          pierce: 0,
           radius: isBoulder ? 12 : 6,
         })
       );
@@ -1779,18 +1779,9 @@ export class Game {
         e.peakAirY = e.y;
       }
 
-      // Explosive fire-arrow splash (Overdraw shots or Lvl 7 Sovereign Longbow!)
+      // Explosive fire-arrow visual burst (arrows only damage the single target they strike)
       if (p.kind === 'fireArrow' && p.explosive) {
         this.spawnSparks(p.x, p.y, '#d96b1f', 10);
-        for (const other of this.enemies) {
-          if (other === e || other.state === 'dead' || other.x > WORLD_W - 8) continue;
-          if (Math.hypot(other.x - p.x, other.y - 26 - p.y) <= 58) {
-            other.burnTimer = 2.0;
-            const res = other.spec.splashResist ? 1 - other.spec.splashResist : 1.0;
-            const splashKill = other.takeDamage(Math.max(1, Math.round(dmg * 0.3 * res)), { knockbackX: 10 });
-            if (splashKill) this.onEnemyKilled(other, false);
-          }
-        }
       }
 
       sound.playArrowHit(isHeadshot);
@@ -1807,12 +1798,11 @@ export class Game {
         this.onEnemyKilled(e, isHeadshot);
       }
 
-      if (p.pierce > 0) {
-        p.pierce--;
-      } else {
+      if (p.kind === 'arrow' || p.kind === 'fireArrow' || p.pierce <= 0) {
         p.alive = false;
         return;
       }
+      p.pierce--;
     }
   }
 
@@ -2050,7 +2040,7 @@ export class Game {
     const powerMult = (0.65 + this.bowPower * 0.65) * (isOverdraw ? 1.35 : 1.0);
     const baseDmg = 30 * Math.pow(1.22, this.upgrades.bowPower) * this.getVeteranMultiplier() * (isFire ? this.getBrazierFireMult() : 1.0);
     const dmg = Math.round(baseDmg * powerMult);
-    const pierce = (this.upgrades.bowPower >= 6 ? 2 : this.upgrades.bowPower >= 3 ? 1 : 0) + (isOverdraw ? 1 : 0);
+    const pierce = 0;
     const shots = this.upgrades.bowPower >= 7 ? 4 : this.upgrades.bowPower >= 6 ? 3 : this.upgrades.bowPower >= 5 ? 2 : 1;
     const isExplosive = isOverdraw || this.upgrades.bowPower >= 7;
 

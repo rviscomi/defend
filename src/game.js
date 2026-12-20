@@ -853,17 +853,17 @@ export class Game {
         const brazierBonus = this.getBrazierFireMult();
         const rankMult = Math.pow(1.12, Math.max(0, baseRanks - 1)) * Math.pow(1.24, extraArcherRanks);
         const bowScale = Math.pow(1.12, this.upgrades.bowPower);
-        this.projectiles.push(
-          new Projectile({
-            x: slot.x,
-            y: slot.y,
-            vx,
-            vy,
-            damage: Math.round(18 * bowScale * vet * brazierBonus * rankMult),
-            owner: 'tower',
-            kind: hasBrazier ? 'fireArrow' : 'arrow',
-          })
-        );
+        const proj = new Projectile({
+          x: slot.x,
+          y: slot.y,
+          vx,
+          vy,
+          damage: Math.round(18 * bowScale * vet * brazierBonus * rankMult),
+          owner: 'tower',
+          kind: hasBrazier ? 'fireArrow' : 'arrow',
+        });
+        proj.targetEnemyId = target.id;
+        this.projectiles.push(proj);
       }
     }
   }
@@ -1694,10 +1694,18 @@ export class Game {
     const segMinY = y1 < y2 ? y1 : y2;
     const segMaxY = y1 > y2 ? y1 : y2;
 
+    const isArrow = p.kind === 'arrow' || p.kind === 'fireArrow';
+    const hasLiveTarget =
+      isArrow &&
+      p.targetEnemyId != null &&
+      this.enemies.some((en) => en.id === p.targetEnemyId && en.state !== 'dead' && en.x <= WORLD_W - 8);
+
     for (const e of this.enemies) {
       if (e.state === 'dead' || p.hitIds.has(e.id)) continue;
       // Prevent spawn-camping invisible enemies before they enter the battlefield
       if (e.x > WORLD_W - 8) continue;
+      // Let aimed or AI-focused arrows fly past front blockers to reach their intended single target
+      if (hasLiveTarget && e.id !== p.targetEnemyId) continue;
 
       const bw = e.spec.width || 24 * e.spec.scale;
       const bh = e.spec.height;
@@ -2082,6 +2090,8 @@ export class Game {
       this.floatingTexts.push(new FloatingText(origin.x + 28, origin.y - 24, 'OVERDRAW!', '#d96b1f', 0.95));
     }
 
+    const intendedTarget = this.findTargetEnemyAt(this.pointerWorld.x, this.pointerWorld.y);
+
     for (let s = 0; s < shots; s++) {
       const spread = shots === 1 ? 0 : (s - (shots - 1) * 0.5) * 0.048;
       const cos = Math.cos(spread);
@@ -2097,10 +2107,40 @@ export class Game {
         pierce,
       });
       proj.explosive = isExplosive;
+      proj.targetEnemyId = intendedTarget ? intendedTarget.id : null;
       this.projectiles.push(proj);
       this.arrowsFired++;
     }
     sound.playBowRelease(isOverdraw ? 1.0 : this.bowPower);
+  }
+
+  findTargetEnemyAt(wx, wy) {
+    const pad = 10;
+    const priority = (e) =>
+      e.type === 'catapult'
+        ? 4
+        : e.type === 'drummer' || e.type === 'archer'
+          ? 3
+          : e.type === 'glider' || e.type === 'climber' || e.type === 'sapper'
+            ? 2
+            : 1;
+    let best = null;
+    let bestPrio = -1;
+    let bestDist = Infinity;
+    for (const e of this.enemies) {
+      if (e.state === 'dead' || e.x > WORLD_W - 8) continue;
+      const b = e.getBodyBounds();
+      if (wx >= b.left - pad && wx <= b.right + pad && wy >= b.top - pad && wy <= b.bottom + pad) {
+        const pr = priority(e);
+        const d = Math.hypot(wx - e.x, wy - (e.y - e.spec.height * 0.5));
+        if (pr > bestPrio || (pr === bestPrio && d < bestDist)) {
+          bestPrio = pr;
+          bestDist = d;
+          best = e;
+        }
+      }
+    }
+    return best;
   }
 
   findGrabbableAt(wx, wy) {

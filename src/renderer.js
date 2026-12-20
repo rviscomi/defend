@@ -266,35 +266,115 @@ export class Renderer {
     const wallTop = CASTLE_TOP_Y;
     const wallH = GROUND_Y - wallTop;
 
+    // Grand Imperial rear spire (unlocks at fortLvl >= 10)
+    if (fortLvl >= 10) {
+      ctx.fillStyle = '#c4beb3';
+      ctx.strokeStyle = '#1e1b18';
+      ctx.lineWidth = 2.4;
+      ctx.fillRect(88, wallTop - 132, 34, 132);
+      ctx.strokeRect(88, wallTop - 132, 34, 132);
+      // Tall cobalt conical spire
+      ctx.fillStyle = '#28568a';
+      ctx.beginPath();
+      ctx.moveTo(82, wallTop - 132);
+      ctx.lineTo(105, wallTop - 196);
+      ctx.lineTo(128, wallTop - 132);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Golden finial orb
+      ctx.fillStyle = '#e9b23b';
+      ctx.beginPath();
+      ctx.arc(105, wallTop - 199, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Arrow slit in rear spire
+      ctx.fillStyle = '#1e1b18';
+      ctx.fillRect(103, wallTop - 114, 4, 16);
+    }
+
     // Back watchtower (unlocks visually at fortLvl >= 1)
     if (fortLvl >= 1) {
-      ctx.fillStyle = '#e4dac5';
+      ctx.fillStyle = fortLvl >= 7 ? '#c9c4ba' : fortLvl >= 4 ? '#d8cfbe' : '#e4dac5';
       ctx.strokeStyle = '#1e1b18';
       ctx.lineWidth = 2.6;
       ctx.fillRect(24, wallTop - 95, 76, 95);
       ctx.strokeRect(24, wallTop - 95, 76, 95);
 
-      // Tower battlements
+      // Watchtower stonework & arrow slits at higher ranks
+      if (fortLvl >= 2) {
+        ctx.fillStyle = '#1e1b18';
+        ctx.fillRect(46, wallTop - 74, 4, 18);
+        ctx.fillRect(74, wallTop - 74, 4, 18);
+      }
+      if (fortLvl >= 5) {
+        // Cobalt slate gable roof ridge tucked behind tower parapet
+        ctx.fillStyle = '#28568a';
+        ctx.strokeStyle = '#1e1b18';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(20, wallTop - 110);
+        ctx.lineTo(62, wallTop - 152);
+        ctx.lineTo(104, wallTop - 110);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Gilded trim along tower cornice
+        ctx.fillStyle = '#e9b23b';
+        ctx.fillRect(22, wallTop - 97, 80, 4);
+        ctx.strokeRect(22, wallTop - 97, 80, 4);
+      }
+
+      // Tower battlements (iron-capped at fortLvl >= 7)
+      ctx.fillStyle = fortLvl >= 7 ? '#c9c4ba' : fortLvl >= 4 ? '#d8cfbe' : '#e4dac5';
+      ctx.strokeStyle = '#1e1b18';
+      ctx.lineWidth = 2.4;
       for (let i = 0; i < 3; i++) {
         ctx.fillRect(24 + i * 28, wallTop - 110, 18, 15);
         ctx.strokeRect(24 + i * 28, wallTop - 110, 18, 15);
+        if (fortLvl >= 7) {
+          ctx.fillStyle = '#4a433a';
+          ctx.fillRect(24 + i * 28, wallTop - 112, 18, 4);
+          ctx.strokeRect(24 + i * 28, wallTop - 112, 18, 4);
+          ctx.fillStyle = '#c9c4ba';
+        }
       }
 
-      // Flagpole + cobalt banner waving
+      // Flagpole + cobalt banner waving (upgrades to gilded royal standard at fortLvl >= 5)
       const wave = Math.sin(game.elapsed * 5) * 4;
+      const poleTop = fortLvl >= 5 ? wallTop - 196 : wallTop - 160;
+      ctx.strokeStyle = '#1e1b18';
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.moveTo(62, wallTop - 110);
-      ctx.lineTo(62, wallTop - 160);
+      ctx.moveTo(62, fortLvl >= 5 ? wallTop - 152 : wallTop - 110);
+      ctx.lineTo(62, poleTop);
       ctx.stroke();
+      if (fortLvl >= 10) {
+        ctx.fillStyle = '#e9b23b';
+        ctx.beginPath();
+        ctx.arc(62, poleTop - 3, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
 
       ctx.fillStyle = '#28568a';
       ctx.beginPath();
-      ctx.moveTo(62, wallTop - 158);
-      ctx.quadraticCurveTo(84, wallTop - 156 + wave, 104, wallTop - 148 + wave);
-      ctx.lineTo(62, wallTop - 138);
+      ctx.moveTo(62, poleTop + 2);
+      ctx.quadraticCurveTo(86, poleTop + 4 + wave, fortLvl >= 5 ? 114 : 104, poleTop + 12 + wave);
+      if (fortLvl >= 5) {
+        ctx.lineTo(96, poleTop + 18 + wave * 0.6);
+        ctx.lineTo(114, poleTop + 25 + wave);
+      }
+      ctx.lineTo(62, poleTop + (fortLvl >= 5 ? 28 : 22));
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+      if (fortLvl >= 5) {
+        ctx.fillStyle = '#e9b23b';
+        ctx.beginPath();
+        ctx.arc(76, poleTop + 15 + wave * 0.35, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     // Royal Treasury gold-domed vault behind the keep
@@ -317,10 +397,26 @@ export class Renderer {
       ctx.arc(125, wallTop - 22, 7, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+      // Secondary gilded cupola at Treasury Rank 3+
+      if (game.upgrades.treasury >= 3) {
+        ctx.fillStyle = '#e9b23b';
+        ctx.beginPath();
+        ctx.arc(154, wallTop - 32, 13, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#e8d7ae';
+        ctx.fillRect(141, wallTop - 32, 26, 32);
+        ctx.strokeRect(141, wallTop - 32, 26, 32);
+        ctx.fillStyle = '#e9b23b';
+        ctx.fillRect(148, wallTop - 22, 12, 8);
+        ctx.strokeRect(148, wallTop - 22, 12, 8);
+      }
     }
 
-    // Main wall body
-    ctx.fillStyle = fortLvl >= 2 ? '#ddd3be' : '#e6d8be';
+    // Main wall body (evolves from warm sandstone -> dressed ashlar -> fortified slate-granite)
+    const wallFill = fortLvl >= 7 ? '#c9c4ba' : fortLvl >= 4 ? '#d8cfbe' : fortLvl >= 2 ? '#ddd3be' : '#e6d8be';
+    ctx.fillStyle = wallFill;
     ctx.strokeStyle = '#1e1b18';
     ctx.lineWidth = 3;
     ctx.fillRect(wallLeft, wallTop, wallW, wallH);
@@ -345,29 +441,154 @@ export class Renderer {
       }
     }
 
-    // Iron reinforcement bands at high fortification
+    // Reinforced stone foundation plinth at fortLvl >= 2
+    if (fortLvl >= 2) {
+      ctx.fillStyle = fortLvl >= 7 ? '#9d988e' : '#bcae97';
+      ctx.strokeStyle = '#1e1b18';
+      ctx.lineWidth = 2.2;
+      ctx.fillRect(wallLeft - 3, GROUND_Y - 18, wallW + 5, 18);
+      ctx.strokeRect(wallLeft - 3, GROUND_Y - 18, wallW + 5, 18);
+
+      // Arrow-slit embrasures on wall face
+      ctx.fillStyle = '#1e1b18';
+      for (const sx of [46, 88, 134]) {
+        ctx.fillRect(sx - 2, wallTop + 34, 4, 22);
+        ctx.fillRect(sx - 5, wallTop + 42, 10, 3);
+      }
+    }
+
+    // Diagonal stone buttresses & twin cobalt wall pennants at fortLvl >= 4
+    if (fortLvl >= 4) {
+      ctx.fillStyle = fortLvl >= 7 ? '#b3aea4' : '#cbc0ac';
+      ctx.strokeStyle = '#1e1b18';
+      ctx.lineWidth = 2;
+      for (const bx of [26, 70]) {
+        ctx.beginPath();
+        ctx.moveTo(bx, GROUND_Y - 18);
+        ctx.lineTo(bx + 18, GROUND_Y - 18);
+        ctx.lineTo(bx + 10, wallTop + 96);
+        ctx.lineTo(bx, wallTop + 96);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      // Hanging vertical cobalt banners
+      for (const px of [52, 152]) {
+        ctx.fillStyle = '#28568a';
+        ctx.strokeStyle = '#1e1b18';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(px - 8, wallTop + 14);
+        ctx.lineTo(px + 8, wallTop + 14);
+        ctx.lineTo(px + 8, wallTop + 56);
+        ctx.lineTo(px, wallTop + 48);
+        ctx.lineTo(px - 8, wallTop + 56);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        if (fortLvl >= 7) {
+          ctx.fillStyle = '#e9b23b';
+          ctx.beginPath();
+          ctx.arc(px, wallTop + 32, 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // Horizontal iron tie-bands across the keep at fortLvl >= 5
+    if (fortLvl >= 5) {
+      ctx.fillStyle = '#4a433a';
+      ctx.strokeStyle = '#1e1b18';
+      ctx.lineWidth = 1.8;
+      for (const by of [wallTop + 68, wallTop + 132]) {
+        ctx.fillRect(wallLeft, by, wallW, 6);
+        ctx.strokeRect(wallLeft, by, wallW, 6);
+      }
+    }
+
+    // Gilded imperial cornice trim at fortLvl >= 10
+    if (fortLvl >= 10) {
+      ctx.fillStyle = '#e9b23b';
+      ctx.strokeStyle = '#1e1b18';
+      ctx.lineWidth = 1.8;
+      ctx.fillRect(wallLeft, wallTop + 2, wallW, 6);
+      ctx.strokeRect(wallLeft, wallTop + 2, wallW, 6);
+    }
+
+    // Iron reinforcement bands & rivets at high fortification
     if (fortLvl >= 3) {
       ctx.fillStyle = '#4a433a';
       ctx.fillRect(CASTLE_X - 14, wallTop + 20, 14, wallH - 20);
       ctx.strokeStyle = '#1e1b18';
       ctx.lineWidth = 2;
       ctx.strokeRect(CASTLE_X - 14, wallTop + 20, 14, wallH - 20);
+      // Rivet bolts
+      ctx.fillStyle = '#9aa3ad';
+      for (let ry = wallTop + 34; ry < GROUND_Y - 12; ry += 26) {
+        ctx.beginPath();
+        ctx.arc(CASTLE_X - 7, ry, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Corbel / machicolation ledges beneath merlons
+      ctx.fillStyle = fortLvl >= 7 ? '#8e8980' : '#b7aa94';
+      ctx.strokeStyle = '#1e1b18';
+      ctx.lineWidth = 1.8;
+      for (let x = wallLeft + 2; x < CASTLE_X - 12; x += 34) {
+        ctx.fillRect(x, wallTop, 16, 8);
+        ctx.strokeRect(x, wallTop, 16, 8);
+      }
     }
 
-    // Crenellations (merlons) along top of wall
-    ctx.fillStyle = '#ddd3be';
+    // Front corner mini-turret cap at fortLvl >= 4
+    if (fortLvl >= 4) {
+      ctx.fillStyle = fortLvl >= 7 ? '#b7b2a8' : '#d2c7b3';
+      ctx.strokeStyle = '#1e1b18';
+      ctx.lineWidth = 2.2;
+      ctx.fillRect(CASTLE_X - 24, wallTop - 28, 24, 28);
+      ctx.strokeRect(CASTLE_X - 24, wallTop - 28, 24, 28);
+      ctx.fillStyle = fortLvl >= 7 ? '#4a433a' : '#28568a';
+      ctx.beginPath();
+      ctx.moveTo(CASTLE_X - 27, wallTop - 28);
+      ctx.lineTo(CASTLE_X - 12, wallTop - 48);
+      ctx.lineTo(CASTLE_X + 3, wallTop - 28);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Crenellations (merlons) along top of wall (iron-capped at fortLvl >= 7)
+    ctx.fillStyle = fortLvl >= 7 ? '#c9c4ba' : '#ddd3be';
     ctx.strokeStyle = '#1e1b18';
     ctx.lineWidth = 2.6;
     for (let x = wallLeft; x < CASTLE_X - 10; x += 34) {
       ctx.fillRect(x, wallTop - 16, 20, 16);
       ctx.strokeRect(x, wallTop - 16, 20, 16);
+      if (fortLvl >= 7) {
+        ctx.fillStyle = '#4a433a';
+        ctx.fillRect(x, wallTop - 18, 20, 4);
+        ctx.strokeRect(x, wallTop - 18, 20, 4);
+        ctx.fillStyle = '#c9c4ba';
+      }
     }
 
-    // Arched Gatehouse
+    // Arched Gatehouse (gains stone arch frame, keystone, iron portcullis & royal crest)
     const gateW = 54;
     const gateH = 74;
     const gateX = CASTLE_X - gateW - 14;
-    ctx.fillStyle = '#6f4e32';
+    if (fortLvl >= 3) {
+      ctx.fillStyle = fortLvl >= 7 ? '#8e8980' : '#bcae97';
+      ctx.strokeStyle = '#1e1b18';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(gateX - 6, GROUND_Y);
+      ctx.lineTo(gateX - 6, GROUND_Y - gateH + 22);
+      ctx.arc(gateX + gateW * 0.5, GROUND_Y - gateH + 22, gateW * 0.5 + 6, Math.PI, 0);
+      ctx.lineTo(gateX + gateW + 6, GROUND_Y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = fortLvl >= 7 ? '#4a3524' : '#6f4e32';
     ctx.beginPath();
     ctx.moveTo(gateX, GROUND_Y);
     ctx.lineTo(gateX, GROUND_Y - gateH + 24);
@@ -377,13 +598,54 @@ export class Renderer {
     ctx.fill();
     ctx.stroke();
 
-    // Gate iron bars
+    // Gate iron bars (heavier spiked portcullis at fortLvl >= 7)
     ctx.strokeStyle = '#1e1b18';
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = fortLvl >= 7 ? 2.4 : 1.6;
     for (let gx = gateX + 12; gx < gateX + gateW; gx += 12) {
       ctx.beginPath();
       ctx.moveTo(gx, GROUND_Y);
       ctx.lineTo(gx, GROUND_Y - gateH + 14);
+      ctx.stroke();
+    }
+    if (fortLvl >= 3) {
+      for (const gy of [GROUND_Y - 22, GROUND_Y - 44]) {
+        ctx.beginPath();
+        ctx.moveTo(gateX + 2, gy);
+        ctx.lineTo(gateX + gateW - 2, gy);
+        ctx.stroke();
+      }
+    }
+    if (fortLvl >= 7) {
+      // Golden royal crest shield above gatehouse arch
+      const cx = gateX + gateW * 0.5;
+      const cy = GROUND_Y - gateH - 18;
+      ctx.fillStyle = '#28568a';
+      ctx.strokeStyle = '#e9b23b';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(cx - 10, cy - 10);
+      ctx.lineTo(cx + 10, cy - 10);
+      ctx.lineTo(cx + 10, cy + 2);
+      ctx.lineTo(cx, cy + 12);
+      ctx.lineTo(cx - 10, cy + 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Royal Heraldic shield badge beside gate once Champion hiring unlocks (barracks >= 6)
+    if (game.upgrades.barracks >= 6) {
+      ctx.fillStyle = '#e9b23b';
+      ctx.strokeStyle = '#1e1b18';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(gateX - 24, GROUND_Y - 56);
+      ctx.lineTo(gateX - 10, GROUND_Y - 56);
+      ctx.lineTo(gateX - 10, GROUND_Y - 42);
+      ctx.lineTo(gateX - 17, GROUND_Y - 34);
+      ctx.lineTo(gateX - 24, GROUND_Y - 42);
+      ctx.closePath();
+      ctx.fill();
       ctx.stroke();
     }
 

@@ -869,8 +869,8 @@ export class Renderer {
       ctx.beginPath();
       ctx.arc(10, -28, 9, -Math.PI * 0.4, Math.PI * 0.4);
       ctx.stroke();
-      // Blue HP bar (always visible for defenders)
-      if (archerState && archerState.maxHp > 0) {
+      // Blue HP bar when injured (matches enemy bar behavior)
+      if (archerState && archerState.maxHp > 0 && archerState.hp < archerState.maxHp) {
         this._drawMiniBar(ctx, 0, -52, 22, archerState.hp / archerState.maxHp, '#28568a');
       }
       ctx.restore();
@@ -1024,8 +1024,10 @@ export class Renderer {
         }
       }
 
-      // Blue HP bar (always visible for defenders)
-      this._drawMiniBar(ctx, 0, -58 * s, p.isChampion ? 56 : 28, p.hp / p.maxHp, '#28568a');
+      // Blue HP bar when injured (matches enemy bar behavior)
+      if (p.hp < p.maxHp) {
+        this._drawMiniBar(ctx, 0, -58 * s, p.isChampion ? 56 : 28, p.hp / p.maxHp, '#28568a');
+      }
       ctx.restore();
     }
   }

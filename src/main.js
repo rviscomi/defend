@@ -63,7 +63,6 @@ const cdTexts = {
 const btnArmory = document.getElementById('btn-armory');
 const armoryDot = document.getElementById('armory-dot');
 const btnGrabMode = document.getElementById('btn-grab-mode');
-const toggleAutoAbilities = document.getElementById('toggle-auto-abilities');
 const btnHelp = document.getElementById('btn-help');
 
 const armoryDialog = document.getElementById('armory-dialog');
@@ -295,8 +294,6 @@ function syncHud(g) {
       abilityBtns[key].title = abilityBtns[key].dataset.baseTitle || ABILITY_BASE[key].name;
     }
   }
-
-  toggleAutoAbilities.checked = g.autoAbilities;
 
   armoryDot.hidden = !g.canAffordAnyUpgrade();
   labelSpeed.textContent = `${g.gameSpeed}×`;
@@ -663,12 +660,6 @@ for (const key of ['volley', 'tar', 'catapult', 'gateslam']) {
   });
 }
 
-toggleAutoAbilities.addEventListener('change', () => {
-  game.setAutoAbilities(toggleAutoAbilities.checked);
-  toggleAutoAbilities.blur();
-  syncHud(game);
-});
-
 // Canvas Pointer Events
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -735,8 +726,6 @@ window.addEventListener('keydown', (e) => {
       game.isDrawingBow = true;
       game.bowPower = 0.36;
       game.overdrawTimer = 0;
-      game.spaceAutofire = true;
-      game.spaceAutofired = false;
       game.updateBowAim(game.pointerWorld);
       spaceDrawing = true;
       syncHud(game);
@@ -775,23 +764,17 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   if ((e.code === 'Space' || e.key === ' ') && spaceDrawing) {
     spaceDrawing = false;
-    game.spaceAutofire = false;
     if (game.phase === 'playing' && !game.paused && game.isDrawingBow) {
-      if (!game.spaceAutofired || game.bowPower >= 0.48) {
-        game.firePlayerBow();
-      }
+      game.firePlayerBow();
     }
     game.isDrawingBow = false;
     game.bowPower = 0.35;
-    game.spaceAutofired = false;
     syncHud(game);
   }
 });
 
 window.addEventListener('blur', () => {
   spaceDrawing = false;
-  game.spaceAutofire = false;
-  game.spaceAutofired = false;
   game.isDrawingBow = false;
   game.bowPower = 0.35;
   if (game.grabbedEnemy) {

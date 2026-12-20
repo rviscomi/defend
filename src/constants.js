@@ -289,7 +289,7 @@ export const UPGRADE_DEFS = [
         return `×1.15 compounding Headshots (${curHs}× → ${nextHs}×), wider Overdraw window, +8% Combo bounty. Rank ${PERFECT_OVERDRAW_RANK} unlocks Guaranteed Perfect Overdraw!`;
       }
       if (lvl === PERFECT_OVERDRAW_RANK - 1) {
-        return `Active: ${curHs}× Headshots, +${lvl * 8}% Combo bounty. Next: Guaranteed Perfect Overdraw on every full draw & Spacebar autofire!`;
+        return `Active: ${curHs}× Headshots, +${lvl * 8}% Combo bounty. Next: Guaranteed Perfect Overdraw on every full draw!`;
       }
       if (lvl >= PERFECT_OVERDRAW_RANK) {
         return `Active: ${curHs}× Headshots, Perfect Overdraw, +${lvl * 8}% Combo bounty. Next: ×1.15 compounding Headshots (${nextHs}×).`;
@@ -601,14 +601,6 @@ export const SIEGE_CONDITIONS = {
     rewardMult: 1.2,
     rangedHaste: 1.35,
   },
-};
-
-export const AUTOFIRE_BOW_COST = 2; // Gold per Spacebar autofire shot (manual shots are free)
-export const AUTO_ABILITY_COSTS = {
-  volley: 10,
-  tar: 8,
-  catapult: 15,
-  gateslam: 12,
 };
 
 export const ABILITY_BASE = {

@@ -670,30 +670,41 @@ const SCENES = {
 
   healDefenders(ctx) {
     drawBackdrop(ctx);
-    // Shimmering teal/gold healing aura halo over defenders
+    // Shimmering teal & gold healing aura around the defender
     ctx.save();
-    ctx.strokeStyle = 'rgba(46, 168, 155, 0.75)';
-    ctx.lineWidth = 3;
+    ctx.fillStyle = 'rgba(46, 168, 155, 0.14)';
     ctx.beginPath();
-    ctx.arc(124, 66, 36, 0, Math.PI * 2);
+    ctx.arc(104, 58, 28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(46, 168, 155, 0.65)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(104, 58, 28, 0, Math.PI * 2);
     ctx.stroke();
     ctx.strokeStyle = 'rgba(233, 178, 59, 0.65)';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([4, 4]);
     ctx.beginPath();
-    ctx.arc(124, 66, 46, 0, Math.PI * 2);
+    ctx.arc(104, 58, 35, 0, Math.PI * 2);
     ctx.stroke();
-    // Stylized magic healing cross + rising sparkles
+    ctx.setLineDash([]);
+
+    // Defender being healed (matches Patch Wall's castle + emerald cross composition)
+    drawStick(ctx, 104, 82, { scale: 1.0, facing: 1, helmet: '#28568a', stride: 4 });
+
+    // Magic teal healing cross beside the defender
     ctx.strokeStyle = '#2ea89b';
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 4;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(124, 46);
-    ctx.lineTo(124, 86);
-    ctx.moveTo(104, 66);
-    ctx.lineTo(144, 66);
+    ctx.moveTo(160, 42);
+    ctx.lineTo(160, 66);
+    ctx.moveTo(148, 54);
+    ctx.lineTo(172, 54);
     ctx.stroke();
-    drawSparks(ctx, 90, 52, '#e9b23b', 5);
-    drawSparks(ctx, 158, 50, '#2ea89b', 6);
+
+    drawSparks(ctx, 134, 52, '#2ea89b', 6);
+    drawSparks(ctx, 82, 42, '#e9b23b', 4);
     ctx.restore();
   },
 

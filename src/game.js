@@ -422,7 +422,6 @@ export class Game {
 
   handleTierAdvance(newTier) {
     this.tier = newTier;
-    const prevCond = this.condition;
     this.condition = SIEGE_CONDITIONS[getConditionForTier(newTier)] || SIEGE_CONDITIONS.calm;
 
     // Periodic Treasury bounty keeps the economy flowing seamlessly with no wave breaks
@@ -432,27 +431,13 @@ export class Game {
     this.gold += bonus;
     this.score += 300 * newTier;
     this.floatingTexts.push(
-      new FloatingText(CASTLE_X + 60, CASTLE_TOP_Y - 76, `TIER ${newTier} +${formatCompact(bonus)}g`, '#9c670b', 1.15)
+      new FloatingText(CASTLE_X + 60, CASTLE_TOP_Y - 76, `+${formatCompact(bonus)}g`, '#9c670b', 1.05)
     );
 
     const bosses = getBossCountForTier(newTier);
     if (bosses > 0) {
       this.pendingBosses += bosses;
       this.bossSpawnTimer = 2.0;
-    }
-
-    const newlyUnlocked = [
-      ...Object.values(ABILITY_BASE).filter((a) => (a.unlockWave || 1) === newTier).map((a) => a.name),
-      ...UPGRADE_DEFS.filter((u) => (u.unlockWave || 1) === newTier).map((u) => u.name),
-    ];
-
-    const condChanged = this.condition.id !== prevCond.id && this.condition.label;
-    if (bosses > 0 || condChanged || newlyUnlocked.length > 0 || newTier <= 8 || newTier % 5 === 0) {
-      const parts = [getTierSubtitle(newTier)];
-      if (condChanged) parts.push(this.condition.label);
-      if (newlyUnlocked.length > 0) parts.push(`Unlocked: ${newlyUnlocked.join(', ')}`);
-      if (bosses > 0 || condChanged) sound.playWaveHorn();
-      this.callbacks.onWaveBanner(`TIER ${newTier}`, parts.join(' · '));
     }
 
     this.saveRecord();

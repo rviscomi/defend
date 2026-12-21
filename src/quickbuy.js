@@ -247,13 +247,14 @@ export function getQuickBuyState(game, id) {
 
   const lvl = game.upgrades[def.id] || 0;
   const unlocked = game.isUpgradeUnlocked(def.id);
+  const isMaxed = Boolean(def.maxLevel && lvl >= def.maxLevel);
   const cost = game.getUpgradeCost(def.id);
   const fullWall = def.id === 'repair' && game.castleHp >= game.castleMaxHp;
   const fullDefenders = def.id === 'healDefenders' && !game.hasInjuredDefender();
   const isFull = fullWall || fullDefenders;
   const combatLocked = Boolean(def.combatOnly && game.phase !== 'playing');
   const affordable = Number.isFinite(cost) && (game.unlimitedGold || game.gold >= cost);
-  const canBuy = unlocked && !isFull && !combatLocked && affordable;
+  const canBuy = unlocked && !isMaxed && !isFull && !combatLocked && affordable;
   const name = DISPLAY_NAMES[def.id] || def.name;
   const shortName = SHORT_NAMES[def.id] || def.name;
   const fullReason = fullWall ? 'Wall Full' : fullDefenders ? 'All Full' : '';
@@ -269,21 +270,23 @@ export function getQuickBuyState(game, id) {
     unlocked,
     unlockLabel: unlocked ? '' : `T${def.unlockTier || 1}`,
     unlockTitle: unlocked ? '' : `Unlocks at Tier ${def.unlockTier || 1}`,
-    statusBadge: !unlocked ? `T${def.unlockTier || 1}` : def.isConsumable ? 'Instant' : `R${lvl}`,
+    statusBadge: !unlocked ? `T${def.unlockTier || 1}` : def.isConsumable ? 'Instant' : isMaxed ? 'Max' : `R${lvl}`,
     fullReason,
     combatLocked,
     cost,
-    priceText: !unlocked ? `T${def.unlockTier || 1}` : isFull ? fullReason : `${formatCompact(cost)}g`,
+    priceText: !unlocked ? `T${def.unlockTier || 1}` : isMaxed ? 'Maxed' : isFull ? fullReason : `${formatCompact(cost)}g`,
     canBuy,
     reasonText: !unlocked
       ? `Unlocks at Tier ${def.unlockTier || 1}`
-      : isFull
-        ? fullReason
-        : combatLocked
-          ? 'Available in combat'
-          : !affordable
-            ? `Need ${formatCompact(cost - game.gold)}g more`
-            : '',
+      : isMaxed
+        ? 'Max rank reached'
+        : isFull
+          ? fullReason
+          : combatLocked
+            ? 'Available in combat'
+            : !affordable
+              ? `Need ${formatCompact(cost - game.gold)}g more`
+              : '',
   };
 }
 

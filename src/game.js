@@ -26,6 +26,7 @@ import {
   getBelltowerBaseDmg,
   getBelltowerCooldown,
   getBelltowerHealCutPct,
+  getBelltowerRangedStagger,
   getBelltowerSlowDuration,
   getBowBaseSpeed,
   getBowChargeRate,
@@ -48,6 +49,7 @@ import {
   getMortarCooldown,
   getMortarRadius,
   getOverdrawWindow,
+  getParapetShieldPct,
   getPikemanRankMult,
   getSunfireBaseDps,
   getSunfireBeamCount,
@@ -60,6 +62,7 @@ import {
   getUpgradeSellValueFor,
   getVeteranMult,
   getWallFortifyMult,
+  getWallRangedDrPct,
   hasBowFireArrows,
   PERFECT_OVERDRAW_RANK,
   UPGRADE_BY_ID,
@@ -135,9 +138,9 @@ export class Game {
     this.bossSpawnTimer = 0;
     this.autoSaveTimer = 0;
 
-    this.castleMaxHp = this.isHardcore ? 440 : 500;
+    this.castleMaxHp = this.isHardcore ? 460 : 500;
     this.castleHp = this.castleMaxHp;
-    this.gold = this.isHardcore ? 50 : 65;
+    this.gold = this.isHardcore ? 85 : 100;
     this.unlimitedGold = false;
     this.score = 0;
 
@@ -151,6 +154,7 @@ export class Game {
     this.comboTimer = 0;
 
     this.upgrades = createInitialUpgrades();
+    this.consumableUses = {};
 
     this.condition = SIEGE_CONDITIONS.calm;
     this.warhornTimer = 0;
@@ -215,7 +219,8 @@ export class Game {
 
   getBowSpeed() {
     const baseSpeed = getBowBaseSpeed(this.upgrades.bowPower);
-    return baseSpeed * (0.42 + this.bowPower * 0.72);
+    const condArrowSpeed = this.condition?.arrowSpeedMult || 1.0;
+    return baseSpeed * (0.42 + this.bowPower * 0.72) * condArrowSpeed;
   }
 
   getBowLaunchVelocity() {
@@ -235,7 +240,7 @@ export class Game {
   }
 
   computeCastleMaxHp() {
-    const base = this.isHardcore ? 440 : 500;
+    const base = this.isHardcore ? 460 : 500;
     const fort = getWallFortifyMult(this.upgrades.wallFortify || 0);
     const aegisLvl = this.upgrades.aegis || 0;
     const aegisMult = getAegisHpMult(aegisLvl);
@@ -272,7 +277,7 @@ export class Game {
 
   getUpgradeCost(id) {
     const def = UPGRADE_BY_ID.get(id);
-    return getUpgradeCostFor(def, this.upgrades[id] || 0, this.tier);
+    return getUpgradeCostFor(def, this.upgrades[id] || 0, this.tier, this.consumableUses?.[id] || 0);
   }
 
   getUpgradeSellValue(id) {
@@ -370,7 +375,7 @@ export class Game {
       if (def.combatOnly && this.phase !== 'playing') continue;
       if (def.id === 'repair' && this.castleHp >= this.castleMaxHp) continue;
       if (def.id === 'healDefenders' && !this.hasInjuredDefender()) continue;
-      const cost = getUpgradeCostFor(def, lvl, this.tier);
+      const cost = getUpgradeCostFor(def, lvl, this.tier, this.consumableUses?.[def.id] || 0);
       if (!Number.isFinite(cost)) continue;
       if (this.unlimitedGold || this.gold >= cost) return true;
     }
@@ -383,17 +388,21 @@ export class Game {
     if (!this.isUpgradeUnlocked(id)) return false;
     if (def.combatOnly && this.phase !== 'playing') return false;
     const lvl = this.upgrades[id] || 0;
+    if (def.maxLevel && lvl >= def.maxLevel) return false;
     if (id === 'repair' && this.castleHp >= this.castleMaxHp) return false;
     if (id === 'healDefenders' && !this.hasInjuredDefender()) return false;
 
-    const cost = getUpgradeCostFor(def, lvl, this.tier);
+    const uses = this.consumableUses?.[id] || 0;
+    const cost = getUpgradeCostFor(def, lvl, this.tier, uses);
     if (!Number.isFinite(cost)) return false;
     if (!this.unlimitedGold && this.gold < cost) return false;
 
     if (!this.unlimitedGold) {
       this.gold -= cost;
     }
-    if (!def.isConsumable) {
+    if (def.isConsumable) {
+      this.consumableUses[id] = uses + 1;
+    } else {
       this.upgrades[id] = lvl + 1;
     }
     this.telemetry?.onGoldSpent?.(def.isConsumable ? 'consumable' : 'upgrade', id, cost, this.upgrades[id] || 0);
@@ -435,10 +444,10 @@ export class Game {
         );
       }
     } else if (id === 'warhorn') {
-      this.cooldowns.volley = 0;
-      this.cooldowns.tar = 0;
-      this.cooldowns.catapult = 0;
-      this.cooldowns.gateslam = 0;
+      this.cooldowns.volley *= 0.6;
+      this.cooldowns.tar *= 0.6;
+      this.cooldowns.catapult *= 0.6;
+      this.cooldowns.gateslam *= 0.6;
       this.warhornTimer = 15.0;
       sound.playWaveHorn();
       this.floatingTexts.push(new FloatingText(CASTLE_X + 20, CASTLE_TOP_Y - 50, 'WARHORN SURGE!', '#c98a1c', 1.25));
@@ -559,15 +568,15 @@ export class Game {
   }
 
   getHireArcherCost() {
-    return Math.round(50 * Math.pow(1.12, this.getLivingArchersCount()) * Math.pow(1.07, Math.max(0, this.tier - 1)));
+    return Math.round(35 * Math.pow(1.13, this.getLivingArchersCount()) * Math.pow(1.11, Math.max(0, this.tier - 1)));
   }
 
   getHirePikemanCost() {
-    return Math.round(50 * Math.pow(1.12, this.getLivingPikemenCount()) * Math.pow(1.07, Math.max(0, this.tier - 1)));
+    return Math.round(35 * Math.pow(1.13, this.getLivingPikemenCount()) * Math.pow(1.11, Math.max(0, this.tier - 1)));
   }
 
   getHireChampionCost() {
-    return Math.round(260 * Math.pow(1.09, Math.max(0, this.tier - 1)));
+    return Math.round(250 * Math.pow(1.12, Math.max(0, this.tier - 1)));
   }
 
   addTowerArcher() {
@@ -712,10 +721,11 @@ export class Game {
     if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - step);
     if (this.wallHitFlash > 0) this.wallHitFlash = Math.max(0, this.wallHitFlash - step * 3);
 
-    // Cooldowns
+    // Cooldowns (Warhorn accelerates Siege Power cooldown recovery by 2.5×)
+    const cdStep = step * (this.warhornTimer > 0 ? 2.5 : 1.0);
     for (const key of Object.keys(this.cooldowns)) {
       if (this.cooldowns[key] > 0) {
-        this.cooldowns[key] = Math.max(0, this.cooldowns[key] - step);
+        this.cooldowns[key] = Math.max(0, this.cooldowns[key] - cdStep);
       }
     }
 
@@ -961,12 +971,15 @@ export class Game {
   damageTowerArcher(index, amount, attackerType = 'unknown') {
     const a = this.towerArchers[index];
     if (!a || !a.alive) return false;
+    const isRanged = attackerType === 'archer' || attackerType === 'catapult';
+    const parapetMult = isRanged ? 1 - getParapetShieldPct(this.upgrades.wallFortify || 0) / 100 : 1.0;
+    const reduced = Math.max(1, Math.round(amount * parapetMult));
     const prevHp = a.hp;
-    a.hp -= amount;
+    a.hp -= reduced;
     a.hitFlash = 0.2;
     const slot = this.getTowerArcherSlots()[index];
     const died = a.hp <= 0;
-    this.telemetry?.onDefenderDamaged?.('towerArcher', Math.min(prevHp, amount), attackerType, died);
+    this.telemetry?.onDefenderDamaged?.('towerArcher', Math.min(prevHp, reduced), attackerType, died);
     if (died) {
       a.hp = 0;
       a.alive = false;
@@ -1066,9 +1079,10 @@ export class Game {
     const hasBrazier = this.upgrades.brazier > 0;
     const brazierBonus = this.getBrazierFireMult();
     const rankMult = getTowerArcherRankMult(lvl);
-    const bowScale = Math.pow(1.12, this.upgrades.bowPower);
-    const arrowDmg = Math.round(14 * bowScale * vet * brazierBonus * rankMult);
+    const bowScale = Math.pow(1.1, this.upgrades.bowPower);
+    const arrowDmg = Math.round(18 * bowScale * vet * brazierBonus * rankMult);
     const cooldownBase = getTowerArcherCooldown(lvl);
+    const towerArrowSpeed = 760 * (this.condition?.arrowSpeedMult || 1.0);
 
     for (let i = 0; i < count; i++) {
       const archer = this.towerArchers[i];
@@ -1085,10 +1099,10 @@ export class Game {
         // 2-pass lead prediction using actual flightTime for marching, gliding, and climbing enemies
         const { vx: targetVx, vy: targetVy } = this.getEnemyVelocity(target);
 
-        let flightTime = Math.max(0.28, Math.min(1.05, Math.hypot(target.x - slot.x, aimY - slot.y) / 760));
+        let flightTime = Math.max(0.28, Math.min(1.15, Math.hypot(target.x - slot.x, aimY - slot.y) / towerArrowSpeed));
         let dx = target.x + targetVx * flightTime - slot.x;
         let dy = aimY + targetVy * flightTime - slot.y;
-        flightTime = Math.max(0.28, Math.min(1.05, Math.hypot(dx, dy) / 760));
+        flightTime = Math.max(0.28, Math.min(1.15, Math.hypot(dx, dy) / towerArrowSpeed));
         dx = target.x + targetVx * flightTime - slot.x;
         dy = aimY + targetVy * flightTime - slot.y;
 
@@ -1223,9 +1237,9 @@ export class Game {
 
       const startX = CASTLE_X - 88;
       const startY = CASTLE_TOP_Y - 10;
-      const leadX = bestTarget.state === 'march' ? this.getEnemyMoveSpeed(bestTarget) * 0.55 : 0;
+      const leadX = bestTarget.state === 'march' ? this.getEnemyMoveSpeed(bestTarget) * 0.42 : 0;
       const tx = Math.max(CASTLE_X + 60, bestTarget.x - leadX);
-      const t = 1.15;
+      const t = 0.72;
       const vx = (tx - startX) / t;
       const vy = (GROUND_Y - startY - 0.5 * GRAVITY * t * t) / t;
       const vet = this.getVeteranMultiplier();
@@ -1271,7 +1285,7 @@ export class Game {
       });
 
       const beamCount = getSunfireBeamCount(lvl);
-      const dps = getSunfireBaseDps(lvl) * this.getVeteranMultiplier();
+      const dps = getSunfireBaseDps(lvl) * this.getVeteranMultiplier() * this.getBrazierFireMult();
 
       for (let i = 0; i < Math.min(beamCount, live.length); i++) {
         const target = live[i];
@@ -1291,8 +1305,7 @@ export class Game {
   triggerCataclysm() {
     const vet = this.getVeteranMultiplier();
     const abilityScale = getAbilityPowerMult(this.upgrades.abilities) * this.getBrazierFireMult();
-    const tierScale = Math.pow(1.12, Math.max(0, this.tier - 10));
-    const totalScale = vet * abilityScale * tierScale;
+    const totalScale = vet * abilityScale;
     sound.playExplosion(true);
     this.triggerShake(14, 0.5);
     this.floatingTexts.push(new FloatingText(WORLD_W * 0.52, 180, 'RAIN OF RUIN!', '#c2352b', 1.5));
@@ -1306,7 +1319,7 @@ export class Game {
           y: -40 - Math.random() * 260,
           vx: 260 + Math.random() * 80,
           vy: 420 + Math.random() * 160,
-          damage: Math.round((isBoulder ? 260 : 150) * totalScale),
+          damage: Math.round((isBoulder ? 420 : 240) * totalScale),
           owner: 'ability',
           kind: isBoulder ? 'fireBomb' : 'fireArrow',
           pierce: 0,
@@ -1344,14 +1357,18 @@ export class Game {
 
       const baseDmg = getBelltowerBaseDmg(lvl) * this.getVeteranMultiplier();
       const slowDur = getBelltowerSlowDuration(lvl);
+      const rangedStagger = getBelltowerRangedStagger(lvl);
 
       for (const e of live) {
-        // Strips War Drum & Warlord rally buffs across the entire battlefield!
+        // Strips War Drum & Warlord rally buffs and staggers ranged siege across the entire battlefield!
         e.ralliedTimer = 0;
         e.rallyImmuneTimer = Math.max(e.rallyImmuneTimer, slowDur);
         e.slowTimer = Math.max(e.slowTimer, slowDur);
-        const drummerBonus = e.type === 'drummer' ? 2.5 : 1.0;
-        const killed = this._applyEnemyDamage(e, Math.round(baseDmg * drummerBonus), 'belltower');
+        if (e.type === 'archer' || e.type === 'catapult') {
+          e.attackTimer = Math.max(e.attackTimer, rangedStagger);
+        }
+        const typeMult = e.type === 'drummer' ? 2.5 : e.type === 'archer' || e.type === 'catapult' ? 2.0 : 1.0;
+        const killed = this._applyEnemyDamage(e, Math.round(baseDmg * typeMult), 'belltower');
         if (killed) this.onEnemyKilled(e, false);
       }
       this.floatingTexts.push(new FloatingText(bellX + 80, bellY, 'DREAD TOLL!', '#274f7d', 1.05));
@@ -1424,11 +1441,11 @@ export class Game {
         p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.04 * dt);
       }
 
-      // When a Spiked Moat is built, hold the line inside the moat so enemies must wade into the spikes to clash
+      // Hold a forward line inside/just past the moat without shrinking frontline reach when the moat is narrow
       const maxAdvanceX = hasMoat
-        ? Math.max(CASTLE_X + 22, moatRight - (p.isChampion ? 62 : 48))
+        ? Math.max(CASTLE_X + 165, moatRight - (p.isChampion ? 56 : 42))
         : CASTLE_X + 260;
-      const detectLimitX = hasMoat ? moatRight + 4 : CASTLE_X + 340;
+      const detectLimitX = hasMoat ? Math.max(CASTLE_X + 240, moatRight + 24) : CASTLE_X + 340;
       const rallyX = hasMoat
         ? p.isChampion
           ? Math.max(CASTLE_X + 22, maxAdvanceX - (p.slotIndex - 8) * 18)
@@ -1496,6 +1513,10 @@ export class Game {
 
     // Check if any Warlord is alive to grant rally speed aura
     const warlords = this.enemies.filter((e) => e.type === 'warlord' && e.state !== 'dead');
+    // Track per-pikeman melee block capacity (4 per Pikeman, 10 per Champion) so overwhelmed lines leak gradually
+    for (const p of this.pikemen) {
+      p._engagedCount = 0;
+    }
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
@@ -1565,9 +1586,14 @@ export class Game {
           e.state = 'march';
 
           if (dropHeight > 95 || impactSpeed > 440) {
-            const flatFallDmg = Math.round(dropHeight * 0.55 + impactSpeed * 0.14);
-            const pctFallDmg = Math.round(e.maxHp * Math.min(0.45, 0.14 + dropHeight / 1400));
-            const fallDmg = Math.max(flatFallDmg, pctFallDmg);
+            const vet = this.getVeteranMultiplier();
+            const flatFallDmg = Math.round((dropHeight * 0.55 + impactSpeed * 0.14) * vet);
+            let fallDmg = flatFallDmg;
+            if (e.wasGrabFlung) {
+              const pctFallDmg = Math.round(e.maxHp * Math.min(0.38, 0.14 + dropHeight / 1500));
+              fallDmg = Math.max(flatFallDmg, pctFallDmg);
+            }
+            e.wasGrabFlung = false;
             sound.playSplat();
             this.spawnSparks(e.x, GROUND_Y - 6, '#1e1b18', 10);
             this.triggerShake(5, 0.18);
@@ -1654,13 +1680,16 @@ export class Game {
         continue;
       }
 
-      // Check engagement with friendly Pikeman (melee enemies only)
+      // Check engagement with friendly Pikeman (melee enemies only, respecting block capacity)
       let blockingPikeman = null;
       if (e.type !== 'archer' && e.type !== 'catapult' && e.type !== 'climber' && e.type !== 'drummer') {
         for (const p of this.pikemen) {
           if (!p.alive) continue;
+          const cap = p.isChampion ? 10 : 4;
+          if ((p._engagedCount || 0) >= cap) continue;
           if (e.x > p.x && e.x - p.x <= 34) {
             blockingPikeman = p;
+            p._engagedCount = (p._engagedCount || 0) + 1;
             break;
           }
         }
@@ -1668,6 +1697,35 @@ export class Game {
 
       if (blockingPikeman) {
         if (e.type === 'sapper') {
+          const prevHp = blockingPikeman.hp;
+          const blastTaken = Math.max(
+            1,
+            Math.round(blockingPikeman.maxHp * (blockingPikeman.isChampion ? 0.15 : 0.35))
+          );
+          blockingPikeman.hp -= blastTaken;
+          blockingPikeman.hitFlash = 0.2;
+          const died = blockingPikeman.hp <= 0;
+          this.telemetry?.onDefenderDamaged?.(
+            blockingPikeman.isChampion ? 'champion' : 'pikeman',
+            Math.min(prevHp, blastTaken),
+            'sapper',
+            died
+          );
+          if (died) {
+            blockingPikeman.alive = false;
+            blockingPikeman.hp = 0;
+            this.spawnSparks(blockingPikeman.x, blockingPikeman.y - 24, blockingPikeman.isChampion ? '#e9b23b' : '#28568a', 12);
+            this.floatingTexts.push(
+              new FloatingText(
+                blockingPikeman.x,
+                blockingPikeman.y - 54,
+                blockingPikeman.isChampion ? 'CHAMPION DOWN!' : 'PIKEMAN DOWN!',
+                '#c2352b',
+                1.0
+              )
+            );
+            this.callbacks.onHudUpdate(this);
+          }
           this.detonateSapper(e, false);
           continue;
         }
@@ -1834,16 +1892,22 @@ export class Game {
       this.damageCastle(dmg, true, sapper);
       this.floatingTexts.push(new FloatingText(CASTLE_X + 10, GROUND_Y - 80, `BOOM! -${dmg}`, '#c2352b', 1.25));
     } else {
-      // Friendly fire explosion scales with target Max HP so Keg Shots stay lethal in Endless
+      // Friendly fire explosion rewards keg sniping but caps % Max HP against deep Endless scaling
       const radius = sapper.spec.blastRadius || 110;
       const baseDmg = sapper.spec.blastEnemyDamage || 85;
+      const vet = this.getVeteranMultiplier();
+      const playerCap = Math.round(
+        320 * vet * Math.pow(1.18, (this.upgrades.bowPower || 0) + (this.upgrades.abilities || 0) * 0.5)
+      );
       let chainKills = 0;
       this.floatingTexts.push(new FloatingText(sapper.x, sapper.y - 65, 'KEG BLAST!', '#d96b1f', 1.2));
       for (const other of this.enemies) {
         if (other === sapper || other.state === 'dead') continue;
         if (Math.hypot(other.x - sapper.x, other.y - sapper.y) <= radius) {
           const splashMult = !other.armorBroken && other.spec.splashResist ? 1 - other.spec.splashResist : 1.0;
-          const blastDmg = Math.max(1, Math.round(Math.max(baseDmg, Math.round(other.maxHp * 0.35)) * splashMult));
+          const pctFrac = other.spec.isHeavy ? 0.12 : 0.28;
+          const scaledPctDmg = Math.min(Math.round(other.maxHp * pctFrac), playerCap);
+          const blastDmg = Math.max(1, Math.round(Math.max(baseDmg * vet, scaledPctDmg) * splashMult));
           const killed = this._applyEnemyDamage(other, blastDmg, 'sapperChain', { knockbackX: 45, knockbackY: -240 });
           if (killed) {
             chainKills++;
@@ -1879,7 +1943,7 @@ export class Game {
               for (let ai = 0; ai < this.towerArchers.length; ai++) {
                 if (!this.towerArchers[ai].alive || !slots[ai]) continue;
                 const d = Math.hypot(slots[ai].x - p.x, slots[ai].y - p.y);
-                if (d <= 125) {
+                if (d <= 95) {
                   this.damageTowerArcher(ai, p.damage, p.attackerType || 'catapult');
                 }
               }
@@ -1968,7 +2032,7 @@ export class Game {
         continue;
       }
 
-      // Check sapper powder keg instant chain-explosion!
+      // Check sapper powder keg chain-explosion (4× crit damage; instant detonation if lethal!)
       if (e.type === 'sapper' && !e.kegDetonated) {
         const kx = e.x - 3;
         const ky = e.y - 56;
@@ -1979,11 +2043,17 @@ export class Game {
             this.addCombo();
           }
           p.hitIds.add(e.id);
-          const sapperHp = e.hp;
           const projSrc = p.source || (p.owner === 'player' ? 'bow' : p.owner === 'tower' ? 'towerArcher' : 'volley');
-          this.detonateSapper(e, false);
-          this.telemetry?.onDamageDealt?.(projSrc, sapperHp, sapperHp, e, true, true);
-          this.onEnemyKilled(e, true, 'KEG SHOT!');
+          const kegDmg = Math.max(Math.round(p.damage * 4.0), Math.round(e.maxHp * 0.45));
+          if (kegDmg >= e.hp) {
+            const sapperHp = e.hp;
+            this.detonateSapper(e, false);
+            this.telemetry?.onDamageDealt?.(projSrc, sapperHp, kegDmg, e, true, true);
+            this.onEnemyKilled(e, true, 'KEG SHOT!');
+          } else {
+            this._applyEnemyDamage(e, kegDmg, projSrc, { isHeadshot: true, knockbackX: 18 });
+            this.floatingTexts.push(new FloatingText(e.x, e.y - 68, `KEG CRACK! -${formatCompact(kegDmg)}`, '#d96b1f', 1.0));
+          }
           return;
         }
       }
@@ -2034,16 +2104,28 @@ export class Game {
       }
 
       const siegeMult =
-        p.kind === 'ballistaBolt' && e.spec.isHeavy
-          ? 1.5
+        p.kind === 'ballistaBolt' && (e.spec.isHeavy || e.type === 'catapult')
+          ? 2.2
           : p.kind === 'fireArrow' && e.spec.isHeavy
-            ? 1.2
+            ? 1.25
             : 1.0;
 
-      // Armored units resist body arrow spam; headshots, Ballista, and armor-shattered foes bypass it!
+      // Ballista bolts shatter front shields and heavy armor!
+      if (p.kind === 'ballistaBolt') {
+        if (e.shieldHp > 0) e.shieldHp = 0;
+        if (!e.armorBroken && (e.spec.arrowResist || e.spec.splashResist)) {
+          e.armorBroken = true;
+        }
+      }
+
+      // Armored units (and scaling Climbers) resist body arrow spam; headshots, Ballista, and armor-shattered foes bypass it!
       let armorMult = 1.0;
-      if (!isHeadshot && !e.armorBroken && (p.kind === 'arrow' || p.kind === 'fireArrow') && e.spec.arrowResist) {
-        armorMult = 1 - e.spec.arrowResist;
+      if (!isHeadshot && !e.armorBroken && (p.kind === 'arrow' || p.kind === 'fireArrow')) {
+        if (e.spec.arrowResist) {
+          armorMult = 1 - e.spec.arrowResist;
+        } else if (e.state === 'climb' && e.spec.climbArrowResist) {
+          armorMult = 1 - e.spec.climbArrowResist;
+        }
       }
 
       const headshotMult = isHeadshot ? this.getHeadshotMultiplier() : 1.0;
@@ -2126,7 +2208,7 @@ export class Game {
           }
           e.slowTimer = Math.max(e.slowTimer, 3.5);
         }
-        const heavyBonus = !isFireBomb && e.spec.isHeavy ? 2.5 : 1.0;
+        const heavyBonus = !isFireBomb && e.spec.isHeavy ? 1.75 : 1.0;
         const splashMult = !e.armorBroken && e.spec.splashResist ? 1 - e.spec.splashResist : 1.0;
         const killed = this._applyEnemyDamage(
           e,
@@ -2163,7 +2245,7 @@ export class Game {
     const goldGain = Math.round(
       e.gold * (isHeadshot ? 1.15 : 1.0) * (1 + (mult - 1) * 0.2) * sharpComboBonus * condReward * treasuryMult
     );
-    const scoreGain = Math.round(e.score * mult * sharpComboBonus * condReward);
+    const scoreGain = Math.round(e.score * mult * condReward);
 
     this.gold += goldGain;
     this.score += scoreGain;
@@ -2177,7 +2259,8 @@ export class Game {
 
   damageCastle(amount, heavy = false, attacker = null, attackerType = null) {
     if (this.phase !== 'playing') return;
-    const reduced = Math.max(1, Math.round(amount * this.getAegisDamageMult()));
+    const rangedDrMult = attacker === null ? 1 - getWallRangedDrPct(this.upgrades.wallFortify || 0) / 100 : 1.0;
+    const reduced = Math.max(1, Math.round(amount * this.getAegisDamageMult() * rangedDrMult));
     this.castleHp = Math.max(0, this.castleHp - reduced);
     this.telemetry?.onCastleDamaged?.(reduced, attacker?.type || attackerType || 'unknown', this.condition?.id || 'calm');
     this.wallHitFlash = 1.0;
@@ -2187,7 +2270,8 @@ export class Game {
 
     // Iron Gate Spikes & Aegis Citadel Ward retaliate only against direct melee/wall attackers
     const vet = this.getVeteranMultiplier();
-    const spikeDmg = Math.round(getGateSpikesBaseDmg(this.upgrades.gateSpikes || 0) * vet);
+    const spikeHeavyMult = attacker?.spec?.isHeavy ? 1.5 : 1.0;
+    const spikeDmg = Math.round(getGateSpikesBaseDmg(this.upgrades.gateSpikes || 0) * vet * spikeHeavyMult);
     const aegisDmg = Math.round(getAegisShockBaseDmg(this.upgrades.aegis || 0) * vet);
     const totalRetaliation = spikeDmg + aegisDmg;
     if (totalRetaliation > 0 && attacker && attacker.state !== 'dead') {
@@ -2337,6 +2421,7 @@ export class Game {
         vy = Math.max(-1100, Math.min(400, ((last.y - first.y) / dt) * 0.78));
       }
       e.state = 'flung';
+      e.wasGrabFlung = true;
       e.vx = vx;
       e.vy = vy;
       e.vRot = (vx >= 0 ? 1 : -1) * 8;
@@ -2385,7 +2470,7 @@ export class Game {
     const { vx, vy } = this.getBowLaunchVelocity();
     const isOverdraw = this.isOverdrawSweetSpot();
     const isFire = isOverdraw || (this.bowPower >= 0.85 && hasBowFireArrows(this.upgrades.bowPower));
-    const powerMult = (0.65 + this.bowPower * 0.65) * (isOverdraw ? 1.35 : 1.0);
+    const powerMult = (0.65 + this.bowPower * 0.65) * (isOverdraw ? 1.45 : 1.0);
     const baseDmg = 30 * getBowDamageMult(this.upgrades.bowPower) * this.getVeteranMultiplier() * (isFire ? this.getBrazierFireMult() : 1.0);
     const dmg = Math.round(baseDmg * powerMult);
     const pierce = 0;
@@ -2681,6 +2766,7 @@ export class Game {
       arrowsFired: this.arrowsFired,
       arrowsHit: this.arrowsHit,
       upgrades: this.upgrades,
+      consumableUses: this.consumableUses,
       pikemenAlive: this.pikemen.map((p) => p.alive),
       pikemenIsChamp: this.pikemen.map((p) => Boolean(p.isChampion)),
       archerAlive: this.towerArchers.map((a) => a.alive),
@@ -2712,6 +2798,7 @@ export class Game {
     this.arrowsFired = data.arrowsFired ?? 0;
     this.arrowsHit = data.arrowsHit ?? 0;
     this.upgrades = { ...this.upgrades, ...data.upgrades };
+    this.consumableUses = data.consumableUses && typeof data.consumableUses === 'object' ? { ...data.consumableUses } : {};
     this.castleMaxHp = this.computeCastleMaxHp();
     this.castleHp = Math.min(this.castleMaxHp, Math.max(1, data.castleHp || this.castleMaxHp));
     this.pikemen = [];

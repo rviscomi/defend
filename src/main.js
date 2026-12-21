@@ -317,7 +317,7 @@ function syncHud(g) {
       hudState.condVis = 'warhorn';
       hudCondition.hidden = false;
       hudCondition.classList.remove('blood-moon');
-      hudCondition.title = '+40% defender fire rate active';
+      hudCondition.title = '+40% defender fire rate & 2.5× ability recharge active';
     }
     syncText('condText', hudConditionText, label);
   } else if (g.phase === 'playing' && g.condition && g.condition.label) {
@@ -897,15 +897,24 @@ function getOrCreateArmoryCard(def) {
 function updateArmoryCard(entry, def) {
   const lvl = game.upgrades[def.id] || 0;
   const unlocked = game.isUpgradeUnlocked(def.id);
+  const isMaxed = Boolean(def.maxLevel && lvl >= def.maxLevel);
   const cost = game.getUpgradeCost(def.id);
   const fullHp =
     (def.id === 'repair' && game.castleHp >= game.castleMaxHp) ||
     (def.id === 'healDefenders' && !game.hasInjuredDefender());
   const combatLocked = Boolean(def.combatOnly && game.phase !== 'playing');
-  const canBuy = unlocked && !fullHp && !combatLocked && Number.isFinite(cost) && (game.unlimitedGold || game.gold >= cost);
+  const canBuy = unlocked && !isMaxed && !fullHp && !combatLocked && Number.isFinite(cost) && (game.unlimitedGold || game.gold >= cost);
 
   entry.card.classList.toggle('locked', !unlocked);
-  entry.lvlEl.textContent = !unlocked ? `Tier ${def.unlockTier}` : def.isConsumable ? 'Instant' : `Rank ${lvl}`;
+  entry.lvlEl.textContent = !unlocked
+    ? `Tier ${def.unlockTier}`
+    : def.isConsumable
+      ? 'Instant'
+      : isMaxed
+        ? `Max (${lvl})`
+        : def.maxLevel
+          ? `Rank ${lvl}/${def.maxLevel}`
+          : `Rank ${lvl}`;
 
   const baseDesc = def.desc(lvl);
   if (def.id === 'towerArchers') {
@@ -926,19 +935,21 @@ function updateArmoryCard(entry, def) {
   entry.buyBtn.disabled = !canBuy;
   entry.actionSpan.textContent = !unlocked
     ? `Unlocks Tier ${def.unlockTier}`
-    : fullHp
-      ? def.id === 'healDefenders'
-        ? 'All Full'
-        : 'Wall Full'
-      : combatLocked
-        ? 'In Combat'
-        : def.isConsumable
-          ? 'Use'
-          : def.id === 'towerArchers' || def.id === 'barracks'
-            ? 'Train'
-            : 'Upgrade';
+    : isMaxed
+      ? 'Maxed'
+      : fullHp
+        ? def.id === 'healDefenders'
+          ? 'All Full'
+          : 'Wall Full'
+        : combatLocked
+          ? 'In Combat'
+          : def.isConsumable
+            ? 'Use'
+            : def.id === 'towerArchers' || def.id === 'barracks'
+              ? 'Train'
+              : 'Upgrade';
 
-  const showPrice = !unlocked || !fullHp;
+  const showPrice = !isMaxed && (!unlocked || !fullHp);
   entry.priceSpan.hidden = !showPrice;
   if (showPrice) {
     entry.priceSpan.textContent = `${formatCompact(cost)}g`;

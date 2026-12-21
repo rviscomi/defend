@@ -26,6 +26,7 @@ function isActionAllowed(game, actionKey, disabledSet) {
   const def = UPGRADE_BY_ID.get(actionKey);
   if (!def) return false;
   if (!game.isUpgradeUnlocked(actionKey)) return false;
+  if (def.maxLevel && (game.upgrades[actionKey] || 0) >= def.maxLevel) return false;
   if (def.combatOnly && game.phase !== 'playing') return false;
   if (actionKey === 'repair' && game.castleHp >= game.castleMaxHp * 0.99) return false;
   if (actionKey === 'healDefenders' && !game.hasInjuredDefender()) return false;
@@ -335,10 +336,10 @@ export const STRATEGY_DEFS = {
           wallFortify: 4.5,
           masons: 3.5,
           treasury: 4.0,
-          towerArchers: 2.5,
-          'hire:towerArchers': 3.5,
-          belltower: 3.0,
-          aegis: 5.5,
+          towerArchers: 3.5,
+          'hire:towerArchers': 4.5,
+          belltower: 7.0,
+          aegis: 6.0,
         },
         { repairHpThreshold: 0.48, desiredPikemen: 8, desiredChampions: 2, desiredArchers: 4, healDefendersRatio: 0.6 },
         disabled
@@ -374,26 +375,26 @@ export const STRATEGY_DEFS = {
 
   wall_turtle: {
     id: 'wall_turtle',
-    label: 'Wall Turtle (Fortify + Masons + Aegis + Moat + Spikes)',
+    label: 'Wall Turtle (Fortify + Masons + Belltower + Aegis + Moat + Spikes)',
     decide(game, disabled) {
       runWeightedPolicy(
         game,
         {
           wallFortify: 9.5,
-          masons: 8.5,
+          masons: 7.5,
           aegis: 12.0,
-          moat: 8.5,
-          gateSpikes: 9.0,
-          veteran: 7.5,
-          belltower: 4.5,
-          barracks: 4.5,
-          'hire:barracks': 5.0,
-          'hire:champion': 9.0,
-          towerArchers: 2.5,
-          'hire:towerArchers': 3.5,
-          treasury: 4.0,
+          belltower: 9.5,
+          moat: 7.5,
+          gateSpikes: 8.5,
+          veteran: 8.5,
+          barracks: 5.5,
+          'hire:barracks': 6.0,
+          'hire:champion': 10.0,
+          towerArchers: 4.5,
+          'hire:towerArchers': 5.5,
+          treasury: 4.5,
         },
-        { repairHpThreshold: 0.58, desiredPikemen: 5, desiredChampions: 2, desiredArchers: 4 },
+        { repairHpThreshold: 0.58, desiredPikemen: 6, desiredChampions: 2, desiredArchers: 6 },
         disabled
       );
     },
@@ -486,7 +487,7 @@ export const STRATEGY_DEFS = {
         brazier: t >= 7 ? 7.8 : 0,
         abilities: t >= 7 ? 5.8 : 0,
         ballista: t >= 8 ? 5.6 : 0,
-        belltower: t >= 10 ? 5.2 : 0,
+        belltower: t >= 6 ? 6.2 : 0,
         mortar: t >= 15 ? 6.8 : 0,
         veteran: t >= 18 ? 9.5 : 0,
         aegis: t >= 20 ? 7.5 : 0,
@@ -539,6 +540,44 @@ export const STRATEGY_DEFS = {
           warhornMinEnemies: 4,
           cataclysmMinEnemies: 5,
           spamConsumables: true,
+        },
+        disabled
+      );
+    },
+  },
+
+  commander_auto: {
+    id: 'commander_auto',
+    label: 'Commander Auto-Defense (Zero-Bow Garrison + Turrets + Belltower)',
+    decide(game, disabled) {
+      const t = game.tier;
+      runWeightedPolicy(
+        game,
+        {
+          towerArchers: 7.5,
+          'hire:towerArchers': 11.0,
+          barracks: 6.5,
+          'hire:barracks': 9.0,
+          'hire:champion': 13.0,
+          treasury: t >= 3 && t <= 16 ? 7.0 : 4.0,
+          wallFortify: 4.5,
+          masons: t >= 5 ? 3.2 : 0,
+          belltower: t >= 6 ? 8.5 : 0,
+          moat: t >= 6 ? 4.2 : 0,
+          brazier: t >= 7 ? 8.0 : 0,
+          abilities: t >= 7 ? 6.5 : 0,
+          ballista: t >= 8 ? 8.0 : 0,
+          mortar: t >= 15 ? 8.0 : 0,
+          veteran: t >= 18 ? 10.0 : 0,
+          aegis: t >= 20 ? 8.0 : 0,
+          sunfire: t >= 22 ? 9.5 : 0,
+        },
+        {
+          repairHpThreshold: 0.55,
+          desiredArchers: Math.min(12, 2 + Math.floor(t * 0.85)),
+          desiredPikemen: Math.min(8, 2 + Math.floor(t * 0.5)),
+          desiredChampions: 2,
+          healDefendersRatio: 0.6,
         },
         disabled
       );

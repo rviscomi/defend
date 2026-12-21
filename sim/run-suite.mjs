@@ -18,6 +18,7 @@ const CORE_STRATEGIES = [
   'treasury_greed',
   'treasury_respec',
   'adaptive_balanced',
+  'commander_auto',
   'consumable_loop',
   'no_upgrades',
 ];

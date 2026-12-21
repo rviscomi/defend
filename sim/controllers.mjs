@@ -303,7 +303,9 @@ export class CombatController {
 
     // Exact 3-pass ballistic lead prediction using Game's actual parabolic + wind launch angle
     const { vx, vy } = game.getEnemyVelocity(target);
-    const v = getBowBaseSpeed(game.upgrades.bowPower) * (0.42 + Math.max(game.bowPower, plan.releasePower) * 0.72);
+    const condArrowSpeed = game.condition?.arrowSpeedMult || 1.0;
+    const v =
+      getBowBaseSpeed(game.upgrades.bowPower) * (0.42 + Math.max(game.bowPower, plan.releasePower) * 0.72) * condArrowSpeed;
     const wind = game.condition?.wind || 0;
     let tx = baseX;
     let ty = baseY;
@@ -428,23 +430,27 @@ export class CombatController {
       }
     }
 
-    // E: Catapult onto densest grounded armored/heavy cluster
+    // E: Catapult onto densest grounded armored/heavy cluster (casual aims at frontmost enemy)
     if (game.isAbilityUnlocked('catapult') && game.cooldowns.catapult <= 0) {
       const grounded = live.filter((e) => e.state !== 'glide' && e.state !== 'flung' && e.state !== 'climb');
       if (grounded.length >= 2 || grounded.some((e) => e.spec.isHeavy || e.type === 'lancer')) {
-        const bestX = this._findBestClusterX(grounded, 120, (e) =>
-          e.spec.isHeavy ? 4 : e.spec.arrowResist || e.shieldHp > 0 ? 2.5 : 1
-        );
+        const bestX = this.profile.smartTargeting
+          ? this._findBestClusterX(grounded, 120, (e) =>
+              e.spec.isHeavy ? 4 : e.spec.arrowResist || e.shieldHp > 0 ? 2.5 : 1
+            )
+          : grounded.reduce((min, e) => (e.x < min.x ? e : min), grounded[0]).x;
         if (bestX != null) {
           game.executeTargetedAbility('catapult', bestX);
         }
       }
     }
 
-    // Q: Fire Volley onto densest cluster
+    // Q: Fire Volley onto densest cluster (casual aims at frontmost enemy)
     if (game.isAbilityUnlocked('volley') && game.cooldowns.volley <= 0) {
       if (live.length >= 3) {
-        const bestX = this._findBestClusterX(live, 110, (e) => (e.type === 'drummer' || e.type === 'catapult' ? 2 : 1));
+        const bestX = this.profile.smartTargeting
+          ? this._findBestClusterX(live, 110, (e) => (e.type === 'drummer' || e.type === 'catapult' ? 2 : 1))
+          : live.reduce((min, e) => (e.x < min.x ? e : min), live[0]).x;
         if (bestX != null) {
           game.executeTargetedAbility('volley', bestX);
         }

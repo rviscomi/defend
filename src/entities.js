@@ -13,17 +13,22 @@ export class Enemy {
     this.type = type;
     this.spec = spec;
 
-    // Scale HP, damage, and gold continuously across Siege Tiers (10+ scales exponentially)
-    const earlyScale = 1 + Math.max(0, Math.min(tier, 10) - 1) * 0.17;
+    // Scale HP, damage, and gold continuously across Siege Tiers (10+ scales exponentially, with Act IV acceleration past Tier 20)
+    const earlyScale = 1 + Math.max(0, Math.min(tier, 10) - 1) * 0.16;
     const endlessExtra = Math.max(0, tier - 10);
-    const endlessHpMult = endlessExtra > 0 ? Math.pow(1.17, endlessExtra) : 1.0;
-    const endlessDmgMult = endlessExtra > 0 ? Math.pow(1.13, endlessExtra) : 1.0;
-    const endlessGoldMult = endlessExtra > 0 ? Math.pow(1.12, endlessExtra) : 1.0;
-    const endlessSpdMult = Math.min(1.45, 1 + endlessExtra * 0.03);
+    const deepExtra = Math.max(0, tier - 20);
+    const hpRate = isHardcore ? 1.33 : 1.235;
+    const dmgRate = isHardcore ? 1.22 : 1.16;
+    const endlessHpMult =
+      endlessExtra > 0 ? Math.pow(hpRate, endlessExtra) * (deepExtra > 0 ? Math.pow(1.055, deepExtra) : 1.0) : 1.0;
+    const endlessDmgMult =
+      endlessExtra > 0 ? Math.pow(dmgRate, endlessExtra) * (deepExtra > 0 ? Math.pow(1.03, deepExtra) : 1.0) : 1.0;
+    const endlessGoldMult = endlessExtra > 0 ? Math.pow(1.08, endlessExtra) : 1.0;
+    const endlessSpdMult = Math.min(1.5, 1 + endlessExtra * 0.03);
     const tierScale = earlyScale * endlessHpMult;
-    const diffHp = isHardcore ? 1.2 : 1.0;
-    const diffDmg = isHardcore ? 1.18 : 1.0;
-    const diffSpd = isHardcore ? 1.07 : 1.0;
+    const diffHp = isHardcore ? 1.12 : 1.0;
+    const diffDmg = isHardcore ? 1.12 : 1.0;
+    const diffSpd = isHardcore ? 1.05 : 1.0;
 
     this.maxHp = Math.round(spec.hp * tierScale * diffHp);
     this.hp = this.maxHp;
@@ -39,7 +44,7 @@ export class Enemy {
     } else {
       this.range = spec.range + (Math.random() - 0.5) * 10;
     }
-    this.gold = Math.max(5, Math.round(spec.gold * endlessGoldMult * (isHardcore ? 0.8 : 1.0)));
+    this.gold = Math.max(5, Math.round(spec.gold * endlessGoldMult * (isHardcore ? 0.9 : 1.0)));
     this.score = isHardcore ? Math.round(spec.score * 1.5) : spec.score;
 
     this.x = WORLD_W + 30 + Math.random() * 35;
@@ -65,6 +70,7 @@ export class Enemy {
     this.rotation = 0;
     this.vRot = 0;
     this.kegDetonated = false;
+    this.wasGrabFlung = false;
   }
 
   get canBeGrabbed() {
@@ -107,6 +113,7 @@ export class Enemy {
     }
     if (knockbackY && this.canBeGrabbed && this.state !== 'climb') {
       this.state = 'flung';
+      this.wasGrabFlung = false;
       this.vy = knockbackY;
       this.vx = knockbackX * 2.2;
       this.peakAirY = this.y;

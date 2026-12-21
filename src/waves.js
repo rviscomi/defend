@@ -11,7 +11,7 @@ const ROSTER = [
   { type: 'sapper', minTier: 3, weight: (t) => 7 + Math.min(12, (t - 3) * 0.9) },
   { type: 'climber', minTier: 4, weight: (t) => 7 + Math.min(11, (t - 4) * 0.8) },
   { type: 'ram', minTier: 5, weight: (t) => 3 + Math.min(5, (t - 5) * 0.3), maxAlive: (t) => Math.min(5, 1 + Math.floor(t / 5)) },
-  { type: 'catapult', minTier: 6, weight: (t) => 3 + Math.min(5, (t - 6) * 0.3), maxAlive: (t) => Math.min(5, 1 + Math.floor(t / 5)) },
+  { type: 'catapult', minTier: 6, weight: (t) => 2.8 + Math.min(4.5, (t - 6) * 0.25), maxAlive: (t) => Math.min(4, 1 + Math.floor(t / 6)) },
   { type: 'drummer', minTier: 6, weight: (t) => 2.5 + Math.min(4, (t - 6) * 0.25), maxAlive: (t) => Math.min(5, 1 + Math.floor(t / 4)) },
   { type: 'lancer', minTier: 7, weight: (t) => 7 + Math.min(13, (t - 7) * 0.9) },
   { type: 'glider', minTier: 8, weight: (t) => 6 + Math.min(12, (t - 8) * 0.85) },
@@ -47,7 +47,7 @@ export function getTierSubtitle(tier) {
 export function getSpawnInterval(elapsed, isHardcore) {
   // Smoothly tighten spawn cadence over time without abrupt wave cliffs
   const base = 1.48 / (1 + Math.max(0, elapsed) / 95);
-  const diffMult = isHardcore ? 0.86 : 1.0;
+  const diffMult = isHardcore ? 0.93 : 1.0;
   const jitter = 0.78 + Math.random() * 0.44;
   return Math.max(0.16, base * diffMult) * jitter;
 }

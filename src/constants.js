@@ -606,7 +606,7 @@ export const SIEGE_CONDITIONS = {
 
 export const ABILITY_BASE = {
   volley: { name: 'Fire Volley (Q)', unlockWave: 7, cooldown: 14, arrows: 11, damage: 34 },
-  tar: { name: 'Boiling Tar (W)', unlockWave: 10, cooldown: 16, duration: 7.5, dps: 28, slow: 0.45 },
+  tar: { name: 'Boiling Tar (W)', unlockWave: 10, cooldown: 16, duration: 7.5, dps: 28 },
   catapult: { name: 'Catapult (E)', unlockWave: 15, cooldown: 16, damage: 340, radius: 120 },
   gateslam: { name: 'Gate Slam (R)', unlockWave: 20, cooldown: 15, damage: 110, range: 265 },
 };

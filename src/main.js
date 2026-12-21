@@ -261,7 +261,6 @@ function syncHud(g) {
   canvas.classList.toggle('reticle-active', showReticle);
   canvas.classList.toggle('tool-grab', g.activeTool === 'grab');
   canvas.classList.toggle('grabbing', Boolean(g.grabbedEnemy));
-  canvas.classList.toggle('tool-target', Boolean(g.targetingAbility));
 
   if (btnGrabMode) {
     const grabOn = g.activeTool === 'grab';
@@ -530,7 +529,9 @@ function renderArmory() {
 }
 
 function selectArmoryTab(tabBtn, moveFocus = false) {
-  activeArmoryTab = tabBtn.dataset.tab || 'all';
+  const nextTab = tabBtn.dataset.tab || 'all';
+  if (activeArmoryTab === nextTab && !moveFocus) return;
+  activeArmoryTab = nextTab;
   for (const b of armoryTabBtns) {
     const isSelected = b === tabBtn;
     b.setAttribute('aria-selected', String(isSelected));
@@ -539,26 +540,31 @@ function selectArmoryTab(tabBtn, moveFocus = false) {
     b.toggleAttribute('focusgroupstart', isSelected);
   }
   upgradeGrid.setAttribute('aria-labelledby', tabBtn.id);
-  tabBtn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  tabBtn.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
   if (moveFocus) tabBtn.focus();
   renderArmory();
 }
 
+const hasNativeFocusgroup = Object.hasOwn(HTMLElement.prototype, 'focusGroup');
 for (let i = 0; i < armoryTabBtns.length; i++) {
   const tabBtn = armoryTabBtns[i];
   tabBtn.addEventListener('click', () => selectArmoryTab(tabBtn, false));
-  // TODO(baseline/focusgroup): Remove manual arrow-key roving focus handler in favor of focusgroup="tablist nomemory".
-  tabBtn.addEventListener('keydown', (e) => {
-    let nextIdx = -1;
-    if (e.key === 'ArrowRight') nextIdx = (i + 1) % armoryTabBtns.length;
-    else if (e.key === 'ArrowLeft') nextIdx = (i - 1 + armoryTabBtns.length) % armoryTabBtns.length;
-    else if (e.key === 'Home') nextIdx = 0;
-    else if (e.key === 'End') nextIdx = armoryTabBtns.length - 1;
-    if (nextIdx !== -1) {
-      e.preventDefault();
-      selectArmoryTab(armoryTabBtns[nextIdx], true);
-    }
-  });
+  if (hasNativeFocusgroup) {
+    tabBtn.addEventListener('focus', () => selectArmoryTab(tabBtn, false));
+  } else {
+    // TODO(baseline/focusgroup): Remove manual arrow-key roving focus fallback and feature check.
+    tabBtn.addEventListener('keydown', (e) => {
+      let nextIdx = -1;
+      if (e.key === 'ArrowRight') nextIdx = (i + 1) % armoryTabBtns.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (i - 1 + armoryTabBtns.length) % armoryTabBtns.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = armoryTabBtns.length - 1;
+      if (nextIdx !== -1) {
+        e.preventDefault();
+        selectArmoryTab(armoryTabBtns[nextIdx], true);
+      }
+    });
+  }
 }
 
 function openArmory() {
@@ -596,10 +602,9 @@ endDialog.addEventListener('close', () => {
   endDialog.returnValue = '';
 });
 
-function showEndDialog(_victory, g) {
+function showEndDialog(g) {
   const accuracy = g.arrowsFired > 0 ? Math.round((g.arrowsHit / g.arrowsFired) * 100) : 0;
   endBadge.textContent = 'KEEP FALLEN';
-  endBadge.classList.remove('victory');
   endTitle.textContent = `Fallen at Tier ${g.tier}`;
   endMessage.textContent = `You held the keep for ${formatTime(g.elapsed)}. Refine your upgrades and push further next run!`;
 
@@ -888,7 +893,6 @@ renderer.resize();
 
 let rafId = null;
 let lastTime = performance.now();
-let stageSkipped = false;
 
 function loop(now) {
   rafId = null;
@@ -896,13 +900,13 @@ function loop(now) {
   lastTime = now;
   game.update(dt);
   renderer.render(game);
-  if (!stageSkipped && !document.hidden) {
+  if (!document.hidden) {
     rafId = requestAnimationFrame(loop);
   }
 }
 
 function startLoop() {
-  if (rafId !== null || stageSkipped || document.hidden) return;
+  if (rafId !== null || document.hidden) return;
   lastTime = performance.now();
   rafId = requestAnimationFrame(loop);
 }
@@ -913,12 +917,6 @@ function stopLoop() {
     rafId = null;
   }
 }
-
-stageWrap.addEventListener('contentvisibilityautostatechange', (e) => {
-  stageSkipped = e.skipped;
-  if (stageSkipped) stopLoop();
-  else startLoop();
-});
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) stopLoop();

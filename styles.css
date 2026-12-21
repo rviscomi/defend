@@ -11,7 +11,6 @@
   --crimson-dark: #7d2219;
   --crimson-tint: #f5e5e2;
   --gold: #a66f14;
-  --gold-bright: #d99b26;
   --gold-tint: #f5ecd6;
   --cobalt: #274f7d;
   --emerald: #2a6b43;
@@ -23,7 +22,6 @@
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
-  --icon-check: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'><polyline points='20 6 9 17 4 12'></polyline></svg>");
 
   --font-display: 'Alegreya', Georgia, serif;
   --font-ui: 'Alegreya Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
@@ -399,10 +397,6 @@ button:focus-visible {
   cursor: grabbing;
 }
 
-#game-canvas.tool-target {
-  cursor: none;
-}
-
 /* Wave Banner */
 .wave-banner {
   position: absolute;
@@ -616,8 +610,7 @@ kbd {
 
 .tool-btn,
 .ability-btn,
-.armory-btn,
-.next-wave-btn {
+.armory-btn {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -712,19 +705,6 @@ kbd {
   background: var(--crimson);
 }
 
-.next-wave-btn {
-  background: var(--emerald);
-  color: #faf6ed;
-  border-color: var(--emerald);
-  font-weight: 600;
-  padding: 7px 14px;
-}
-
-.next-wave-btn:hover {
-  background: #225636;
-  border-color: #225636;
-}
-
 /* Native <dialog> Modals */
 dialog.sketch-dialog {
   padding: 24px 26px;
@@ -784,7 +764,6 @@ dialog::backdrop {
   border-bottom: 1px solid var(--hairline);
 }
 
-.dialog-header h1,
 .dialog-header .dialog-heading {
   margin: 0;
   font-family: var(--font-display);
@@ -1059,7 +1038,6 @@ dialog::backdrop {
   gap: 18px;
 }
 
-.help-section h2,
 .help-section h3 {
   margin: 0 0 8px;
   font-family: var(--font-display);
@@ -1126,13 +1104,6 @@ dialog.end-dialog {
   text-transform: uppercase;
 }
 
-.end-status.victory {
-  background: rgba(42, 107, 67, 0.14);
-  color: var(--emerald);
-  border-color: rgba(42, 107, 67, 0.35);
-}
-
-.end-dialog h1,
 .end-dialog .dialog-heading {
   margin: 0;
   font-family: var(--font-display);

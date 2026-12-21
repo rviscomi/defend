@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@500;600;700&family=Alegreya:wght@700;800&family=IBM+Plex+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=4">
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <div class="game-shell">
@@ -266,18 +266,18 @@
       </div>
     </div>
 
-    <!-- TODO(baseline/focusgroup): Add focusgroup="tablist nomemory" and remove manual role="tablist", role="tab", and tabindex attributes. -->
-    <div class="armory-tabs" role="tablist" aria-label="Armory categories">
-      <button type="button" role="tab" class="armory-tab" id="tab-all" data-tab="all" aria-controls="upgrade-grid" aria-selected="true" tabindex="0">All</button>
-      <button type="button" role="tab" class="armory-tab" id="tab-offense" data-tab="offense" aria-controls="upgrade-grid" aria-selected="false" tabindex="-1">Offense &amp; Turrets</button>
-      <button type="button" role="tab" class="armory-tab" id="tab-castle" data-tab="castle" aria-controls="upgrade-grid" aria-selected="false" tabindex="-1">Castle &amp; Garrison</button>
-      <button type="button" role="tab" class="armory-tab" id="tab-relics" data-tab="relics" aria-controls="upgrade-grid" aria-selected="false" tabindex="-1">Relics &amp; Supplies</button>
+    <!-- TODO(baseline/focusgroup): Remove fallback role="tablist", role="tab", and tabindex attributes. -->
+    <div class="armory-tabs" role="tablist" focusgroup="tablist nomemory" aria-label="Armory categories">
+      <button type="button" role="tab" class="armory-tab" id="tab-all" data-tab="all" aria-selected="true" tabindex="0" focusgroupstart>All</button>
+      <button type="button" role="tab" class="armory-tab" id="tab-offense" data-tab="offense" aria-selected="false" tabindex="-1">Offense &amp; Turrets</button>
+      <button type="button" role="tab" class="armory-tab" id="tab-castle" data-tab="castle" aria-selected="false" tabindex="-1">Castle &amp; Garrison</button>
+      <button type="button" role="tab" class="armory-tab" id="tab-relics" data-tab="relics" aria-selected="false" tabindex="-1">Relics &amp; Supplies</button>
     </div>
 
     <div class="upgrade-ledger" id="upgrade-grid" role="tabpanel" aria-labelledby="tab-all"></div>
 
     <div class="dialog-footer">
-      <button type="button" class="primary-btn" id="btn-armory-close" command="close" commandfor="armory-dialog" autofocus>Back to Battle</button>
+      <button type="button" class="primary-btn" command="close" commandfor="armory-dialog" autofocus>Back to Battle</button>
     </div>
   </dialog>
 

@@ -5,7 +5,6 @@ const W = 320;
 const H = 122;
 const TOP_PAD = 18;
 const INK = '#221d18';
-const PAPER = '#f4eee1';
 const STONE = '#dfd5c0';
 const WOOD = '#7a5230';
 const COBALT = '#274f7d';

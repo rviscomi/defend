@@ -30,7 +30,7 @@ class SoundEngine {
       this.compressor.release.value = 0.15;
 
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.muted ? 0 : 0.85;
+      this.masterGain.gain.value = 0.85;
       this.masterGain.connect(this.compressor).connect(this.ctx.destination);
 
       // Pre-generate 1s reusable white noise buffer to avoid per-hit allocations

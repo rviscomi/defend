@@ -25,7 +25,7 @@ import {
 
 const STORAGE_KEY = 'stick_bastion_records_v1';
 const SAVE_KEY = 'stick_bastion_save_v1';
-export const GAME_SPEED_STEPS = [1, 2, 4, 8];
+const GAME_SPEED_STEPS = [1, 2, 4, 8];
 
 export class Game {
   constructor(callbacks) {
@@ -241,20 +241,11 @@ export class Game {
       this.castleMaxHp = this.computeCastleMaxHp();
       this.castleHp = Math.min(this.castleHp, this.castleMaxHp);
     } else if (id === 'barracks') {
-      // First training rank includes a starter pikeman if the gate is empty
-      if (lvl === 0 && this.getLivingPikemenCount() === 0) {
-        this.addRegularPikeman();
-      }
       this.syncPikemen();
-      this.syncTowerArchers();
     } else if (id === 'veteran') {
       this.syncPikemen();
       this.syncTowerArchers();
     } else if (id === 'towerArchers') {
-      // First training rank includes a starter archer if the battlements are empty
-      if (lvl === 0 && this.getLivingArchersCount() === 0) {
-        this.addTowerArcher();
-      }
       this.syncTowerArchers();
     }
 
@@ -404,7 +395,6 @@ export class Game {
         this.addRegularPikeman();
       }
       this.syncPikemen();
-      this.syncTowerArchers();
     } else if (id === 'veteran') {
       this.syncPikemen();
       this.syncTowerArchers();
@@ -582,27 +572,6 @@ export class Game {
   startRun() {
     this.phase = 'playing';
     this.paused = false;
-    this.tier = 1;
-    this.elapsed = 0;
-    this.spawnTimer = 0.7;
-    this.pendingBosses = 0;
-    this.bossSpawnTimer = 0;
-    this.autoSaveTimer = 0;
-    this.condition = SIEGE_CONDITIONS.calm;
-
-    this.syncPikemen();
-    this.syncTowerArchers();
-    for (const p of this.pikemen) {
-      p.alive = true;
-      p.hp = p.maxHp;
-      p.x = p.isChampion ? CASTLE_X + 36 : CASTLE_X + 14;
-    }
-    for (const a of this.towerArchers) {
-      a.alive = true;
-      a.hp = a.maxHp;
-      a.hitFlash = 0;
-    }
-
     sound.playWaveHorn();
     this.saveRun();
     this.callbacks.onWaveBanner('ENDLESS SIEGE', 'Hold the keep — press U anytime to upgrade');
@@ -2120,7 +2089,7 @@ export class Game {
       sound.playDefeat();
       this.clearSavedRun();
       this.saveRecord();
-      this.callbacks.onGameEnd(false, this);
+      this.callbacks.onGameEnd(this);
     }
   }
 
@@ -2401,10 +2370,9 @@ export class Game {
         // Refresh oldest pool instead of stacking unbounded overlapping tar pools
         const oldest = this.tarPools[0];
         oldest.duration = dur;
-        oldest.maxDuration = dur;
         oldest.dps = Math.max(oldest.dps, dps);
       } else {
-        this.tarPools.push(new TarPool(CASTLE_X + 6, 185, dur, dps, cfg.slow));
+        this.tarPools.push(new TarPool(CASTLE_X + 6, 185, dur, dps));
       }
       this.cooldowns.tar = this.getAbilityCooldownMax('tar');
       sound.playExplosion(false);
@@ -2528,10 +2496,8 @@ export class Game {
     try {
       const payload = {
         difficulty: this.difficulty,
-        phase: 'playing',
         tier: this.tier,
         elapsed: this.elapsed,
-        castleMaxHp: this.castleMaxHp,
         castleHp: Math.ceil(this.castleHp),
         gold: this.gold,
         unlimitedGold: this.unlimitedGold,
@@ -2579,8 +2545,6 @@ export class Game {
     const data = this.loadSavedRun();
     if (!data) return false;
     this.reset(data.difficulty || 'standard', true);
-    this.castleMaxHp = data.castleMaxHp || this.castleMaxHp;
-    this.castleHp = Math.min(this.castleMaxHp, data.castleHp || this.castleMaxHp);
     this.gold = data.gold ?? this.gold;
     this.unlimitedGold = Boolean(data.unlimitedGold);
     this.focusTarget = data.focusTarget || (data.focusCatapults ? 'catapult' : 'auto');

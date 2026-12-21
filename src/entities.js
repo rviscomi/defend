@@ -1,32 +1,31 @@
-import { CASTLE_X, CASTLE_TOP_Y, ENEMY_TYPES, GRAVITY, GROUND_Y, RIGHT_BARRIER_X, WORLD_H, WORLD_W } from './constants.js';
+import { CASTLE_X, ENEMY_TYPES, GRAVITY, GROUND_Y, RIGHT_BARRIER_X, WORLD_H, WORLD_W } from './constants.js';
 
 let nextId = 1;
 
 export class Enemy {
-  constructor(type, waveNum, isHardcore) {
+  constructor(type, tier, isHardcore) {
     const spec = ENEMY_TYPES[type];
     this.id = nextId++;
     this.type = type;
     this.spec = spec;
 
-  // Scale HP, damage, and gold continuously across Siege Tiers (10+ scales exponentially)
-    const campaignScale = 1 + Math.max(0, Math.min(waveNum, 10) - 1) * 0.17;
-    const endlessExtra = Math.max(0, waveNum - 10);
+    // Scale HP, damage, and gold continuously across Siege Tiers (10+ scales exponentially)
+    const earlyScale = 1 + Math.max(0, Math.min(tier, 10) - 1) * 0.17;
+    const endlessExtra = Math.max(0, tier - 10);
     const endlessHpMult = endlessExtra > 0 ? Math.pow(1.17, endlessExtra) : 1.0;
     const endlessDmgMult = endlessExtra > 0 ? Math.pow(1.13, endlessExtra) : 1.0;
     const endlessGoldMult = endlessExtra > 0 ? Math.pow(1.12, endlessExtra) : 1.0;
     const endlessSpdMult = Math.min(1.45, 1 + endlessExtra * 0.03);
-    const waveScale = campaignScale * endlessHpMult;
+    const tierScale = earlyScale * endlessHpMult;
     const diffHp = isHardcore ? 1.2 : 1.0;
     const diffDmg = isHardcore ? 1.18 : 1.0;
     const diffSpd = isHardcore ? 1.07 : 1.0;
 
-    this.maxHp = Math.round(spec.hp * waveScale * diffHp);
+    this.maxHp = Math.round(spec.hp * tierScale * diffHp);
     this.hp = this.maxHp;
-    this.shieldHp = spec.shieldHp ? Math.round(spec.shieldHp * waveScale * diffHp) : 0;
-    this.maxShieldHp = this.shieldHp;
+    this.shieldHp = spec.shieldHp ? Math.round(spec.shieldHp * tierScale * diffHp) : 0;
     this.speed = spec.speed * diffSpd * endlessSpdMult * (0.94 + Math.random() * 0.12);
-    this.damage = Math.round(spec.damage * (1 + (Math.min(waveNum, 10) - 1) * 0.08) * endlessDmgMult * diffDmg);
+    this.damage = Math.round(spec.damage * (1 + (Math.min(tier, 10) - 1) * 0.08) * endlessDmgMult * diffDmg);
     this.attackRate = spec.attackRate;
     // Spread ranged units across a staggered formation band so they never stack on the exact same pixel
     if (type === 'catapult') {
@@ -143,7 +142,6 @@ export class Pikeman {
     this.swingAnim = 0;
     this.hitFlash = 0;
     this.alive = true;
-    this.respawnTimer = 0;
   }
 }
 
@@ -219,23 +217,19 @@ export class Projectile {
 }
 
 export class TarPool {
-  constructor(x, width, duration, dps, slow) {
+  constructor(x, width, duration, dps) {
     this.x = x;
     this.width = width;
     this.duration = duration;
-    this.maxDuration = duration;
     this.dps = dps;
-    this.slow = slow;
     this.tickPhase = 0;
   }
 }
 
 export class Particle {
-  constructor({ x, y, vx, vy, size = 3, color = '#1e1b18', life = 0.6, gravity = 550, shape = 'dot' }) {
+  constructor({ x, y, vx, vy, size = 3, color = '#1e1b18', life = 0.6, gravity = 550 }) {
     this.x = x;
     this.y = y;
-    this.prevX = x;
-    this.prevY = y;
     this.vx = vx;
     this.vy = vy;
     this.size = size;
@@ -243,7 +237,6 @@ export class Particle {
     this.life = life;
     this.maxLife = life;
     this.gravity = gravity;
-    this.shape = shape;
   }
 
   update(dt) {

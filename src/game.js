@@ -155,6 +155,7 @@ export class Game {
 
     this.upgrades = createInitialUpgrades();
     this.consumableUses = {};
+    this.recentUpgrades = [];
 
     this.condition = SIEGE_CONDITIONS.calm;
     this.warhornTimer = 0;
@@ -478,10 +479,19 @@ export class Game {
       this.syncTowerArchers();
     }
 
+    this.recordRecentUpgrade(id);
     sound.playCoin();
     this.saveRun();
     this.callbacks.onHudUpdate(this);
     return true;
+  }
+
+  recordRecentUpgrade(id) {
+    if (!UPGRADE_BY_ID.has(id)) return;
+    const idx = this.recentUpgrades.indexOf(id);
+    if (idx === 0) return;
+    if (idx !== -1) this.recentUpgrades.splice(idx, 1);
+    this.recentUpgrades.unshift(id);
   }
 
   addRegularPikeman() {
@@ -624,6 +634,7 @@ export class Game {
     if (!this.unlimitedGold && this.gold < cost) return false;
     if (!this.unlimitedGold) this.gold -= cost;
     cfg.add();
+    this.recordRecentUpgrade(kind === 'champion' ? 'barracks' : kind);
     this.telemetry?.onGoldSpent?.('hire', kind, cost, 0);
     sound.playCoin();
     this.saveRun();
@@ -2767,6 +2778,7 @@ export class Game {
       arrowsHit: this.arrowsHit,
       upgrades: this.upgrades,
       consumableUses: this.consumableUses,
+      recentUpgrades: this.recentUpgrades,
       pikemenAlive: this.pikemen.map((p) => p.alive),
       pikemenIsChamp: this.pikemen.map((p) => Boolean(p.isChampion)),
       archerAlive: this.towerArchers.map((a) => a.alive),
@@ -2839,6 +2851,25 @@ export class Game {
       }
     }
     this.syncTowerArchers();
+
+    if (Array.isArray(data.recentUpgrades)) {
+      const seen = new Set();
+      this.recentUpgrades = [];
+      for (const id of data.recentUpgrades) {
+        if (UPGRADE_BY_ID.has(id) && !seen.has(id)) {
+          seen.add(id);
+          this.recentUpgrades.push(id);
+        }
+      }
+    } else {
+      this.recentUpgrades = UPGRADE_DEFS.filter((def) => (this.upgrades[def.id] || 0) > 0).map((def) => def.id);
+      if (this.towerArchers.length > 0 && !this.recentUpgrades.includes('towerArchers')) {
+        this.recentUpgrades.push('towerArchers');
+      }
+      if (this.pikemen.length > 0 && !this.recentUpgrades.includes('barracks')) {
+        this.recentUpgrades.push('barracks');
+      }
+    }
 
     const safeTier = Math.max(1, Math.floor(Number(data.tier ?? data.wave) || 1));
     this.tier = safeTier;

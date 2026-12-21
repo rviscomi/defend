@@ -13,7 +13,7 @@ import {
 } from './quickbuy.js';
 import { Renderer } from './renderer.js';
 import { loadQuickBuyData, saveQuickBuyData } from './storage.js';
-import { UPGRADE_DEFS } from './upgrades.js';
+import { UPGRADE_BY_ID, UPGRADE_DEFS } from './upgrades.js';
 
 // DOM Elements
 const stageWrap = document.querySelector('.stage-wrap');
@@ -170,6 +170,16 @@ function createPinIcon() {
 
 function createRemoveIcon() {
   return createIconSvg(['m5.5 5.5 9 9', 'm14.5 5.5-9 9'], { className: 'ui-icon remove-icon', strokeWidth: '2' });
+}
+
+function createClockIcon() {
+  const svg = createIconSvg(['M10 6v4.2l2.8 1.8'], { className: 'ui-icon armory-empty-icon', strokeWidth: '1.8' });
+  const circle = document.createElementNS(SVG_NS, 'circle');
+  circle.setAttribute('cx', '10');
+  circle.setAttribute('cy', '10');
+  circle.setAttribute('r', '7.5');
+  svg.prepend(circle);
+  return svg;
 }
 
 function announceStatus(message) {
@@ -1012,6 +1022,36 @@ function updateArmoryCard(entry, def) {
   }
 }
 
+let recentEmptyEl = null;
+
+function getRecentEmptyState() {
+  if (recentEmptyEl) return recentEmptyEl;
+
+  const wrap = document.createElement('div');
+  wrap.className = 'armory-empty';
+
+  const heading = document.createElement('p');
+  heading.className = 'armory-empty-title';
+  heading.textContent = 'No recently used items yet';
+
+  const body = document.createElement('p');
+  body.className = 'armory-empty-desc';
+  body.textContent = 'Upgrades, consumables, and defenders you buy or use will appear here, sorted by most recently used.';
+
+  const browseBtn = document.createElement('button');
+  browseBtn.type = 'button';
+  browseBtn.className = 'secondary-btn';
+  browseBtn.textContent = 'Browse All Items';
+  browseBtn.addEventListener('click', () => {
+    const allTab = armoryTabBtns.find((b) => b.dataset.tab === 'all');
+    if (allTab) selectArmoryTab(allTab, true);
+  });
+
+  wrap.append(createClockIcon(), heading, body, browseBtn);
+  recentEmptyEl = wrap;
+  return recentEmptyEl;
+}
+
 function renderArmory() {
   const prevFocus = document.activeElement;
   const focusUpgradeId = prevFocus?.dataset?.upgradeId || null;
@@ -1020,28 +1060,40 @@ function renderArmory() {
   armoryGold.textContent = game.unlimitedGold ? '∞' : formatCompact(game.gold);
   armoryWaveSummary.textContent = `Tier ${game.tier} · ${formatTime(game.elapsed)} — Pause anytime to spend gold and fortify your defenses.`;
 
-  const filteredDefs =
-    activeArmoryTab === 'all' ? UPGRADE_DEFS : UPGRADE_DEFS.filter((def) => def.category === activeArmoryTab);
+  let visibleDefs;
+  if (activeArmoryTab === 'recent') {
+    visibleDefs = game.recentUpgrades.map((id) => UPGRADE_BY_ID.get(id)).filter(Boolean);
+  } else {
+    const filteredDefs =
+      activeArmoryTab === 'all' ? UPGRADE_DEFS : UPGRADE_DEFS.filter((def) => def.category === activeArmoryTab);
 
-  // Show unlocked items first, then upcoming locked teasers ordered by unlock tier
-  const visibleDefs = filteredDefs.toSorted((a, b) => {
-    const ua = game.isUpgradeUnlocked(a.id) ? 0 : 1;
-    const ub = game.isUpgradeUnlocked(b.id) ? 0 : 1;
-    if (ua !== ub) return ua - ub;
-    return (a.unlockTier || 1) - (b.unlockTier || 1);
-  });
-
-  const orderKey = visibleDefs.map((d) => d.id).join(',');
-  const cards = [];
-  for (const def of visibleDefs) {
-    const entry = getOrCreateArmoryCard(def);
-    updateArmoryCard(entry, def);
-    cards.push(entry.card);
+    // Show unlocked items first, then upcoming locked teasers ordered by unlock tier
+    visibleDefs = filteredDefs.toSorted((a, b) => {
+      const ua = game.isUpgradeUnlocked(a.id) ? 0 : 1;
+      const ub = game.isUpgradeUnlocked(b.id) ? 0 : 1;
+      if (ua !== ub) return ua - ub;
+      return (a.unlockTier || 1) - (b.unlockTier || 1);
+    });
   }
 
-  if (orderKey !== lastArmoryOrder) {
-    lastArmoryOrder = orderKey;
-    upgradeGrid.replaceChildren(...cards);
+  const orderKey = visibleDefs.length > 0 ? visibleDefs.map((d) => d.id).join(',') : `empty:${activeArmoryTab}`;
+  if (visibleDefs.length === 0) {
+    if (orderKey !== lastArmoryOrder) {
+      lastArmoryOrder = orderKey;
+      upgradeGrid.replaceChildren(getRecentEmptyState());
+    }
+  } else {
+    const cards = [];
+    for (const def of visibleDefs) {
+      const entry = getOrCreateArmoryCard(def);
+      updateArmoryCard(entry, def);
+      cards.push(entry.card);
+    }
+
+    if (orderKey !== lastArmoryOrder) {
+      lastArmoryOrder = orderKey;
+      upgradeGrid.replaceChildren(...cards);
+    }
   }
 
   renderArmoryQuickBuyTray();

@@ -14,7 +14,7 @@ A web-based stick-figure castle defense game built with vanilla HTML5 Canvas, We
   - `W` — **Boiling Tar**: Pour burning pitch before the gate to scorch and slow ground units.
   - `E` — **Catapult**: Launch heavy boulders that shatter shields/armor and scatter formations.
   - `R` — **Gate Slam**: Erupt a shockwave from the gatehouse to clear gate attackers and knock Climbers off the wall.
-- **Battle Quick-Buy (`Z` `X` `C`)**: Pin up to 3 Armory upgrades, consumables, or defender hires onto the battle screen from the Quick-Buy bar or the Armory for instant mid-combat purchasing.
+- **Battle Quick-Buy (`Z` `X` `C`)**: Pin up to 3 Armory upgrades, consumables, or defender hires inside the Armory to display instant quick-buy buttons on the battle screen.
 - **Armory (`U`) · Speed 1×–8× (`F`) · Pause (`P`) · Mute (`M`) · Field Guide (`?`)**
 
 ## Features

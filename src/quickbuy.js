@@ -296,37 +296,3 @@ export function executeQuickBuy(game, id) {
   }
   return game.buyUpgrade(id);
 }
-
-const SUPPLY_PRIORITY_IDS = [
-  'repair',
-  'healDefenders',
-  'hire:towerArchers',
-  'hire:barracks',
-  'hire:champion',
-  'warhorn',
-  'cataclysm',
-];
-
-const SUPPLY_ID_SET = new Set(SUPPLY_PRIORITY_IDS);
-
-export function getQuickBuyPickerGroups(game) {
-  const sortByUnlock = (ids) =>
-    ids.toSorted((a, b) => {
-      const sa = getQuickBuyState(game, a);
-      const sb = getQuickBuyState(game, b);
-      const ua = sa?.unlocked ? 0 : 1;
-      const ub = sb?.unlocked ? 0 : 1;
-      if (ua !== ub) return ua - ub;
-      const ma = getQuickBuyMeta(a);
-      const mb = getQuickBuyMeta(b);
-      return (ma?.unlockTier || 1) - (mb?.unlockTier || 1);
-    });
-
-  const supplies = sortByUnlock(SUPPLY_PRIORITY_IDS);
-  const upgrades = sortByUnlock(UPGRADE_DEFS.filter((d) => !SUPPLY_ID_SET.has(d.id)).map((d) => d.id));
-
-  return [
-    { id: 'supplies', label: 'Supplies & Garrison', ids: supplies },
-    { id: 'upgrades', label: 'Armory Upgrades', ids: upgrades },
-  ];
-}

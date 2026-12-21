@@ -1,8 +1,9 @@
-import { ABILITY_BASE, formatCompact, UPGRADE_DEFS } from './constants.js';
+import { ABILITY_BASE, formatCompact } from './constants.js';
 import { sound } from './audio.js';
 import { createUpgradeArt } from './cardArt.js';
 import { Game } from './game.js';
 import { Renderer } from './renderer.js';
+import { UPGRADE_DEFS } from './upgrades.js';
 
 // DOM Elements
 const stageWrap = document.querySelector('.stage-wrap');
@@ -111,6 +112,7 @@ initShakePref();
 
 let bannerTimeout = null;
 let pausedByModal = false;
+const hudState = Object.create(null);
 
 const game = new Game({
   onHudUpdate: syncHud,
@@ -202,78 +204,129 @@ function showWaveBanner(title, sub) {
   }, 2400);
 }
 
+function syncText(key, el, val) {
+  if (hudState[key] !== val) {
+    hudState[key] = val;
+    el.textContent = val;
+  }
+}
+
 function syncHud(g) {
   // Wall HP (native <progress>)
   const pct = Math.max(0, Math.min(100, (g.castleHp / g.castleMaxHp) * 100));
   const roundedHp = Math.ceil(g.castleHp);
-  hudHpText.textContent = `${formatCompact(roundedHp)} / ${formatCompact(g.castleMaxHp)}`;
-  hudHpBar.max = g.castleMaxHp;
-  hudHpBar.value = roundedHp;
-  hudHpBar.classList.toggle('warn', pct <= 55 && pct > 25);
-  hudHpBar.classList.toggle('danger', pct <= 25);
+  syncText('hpText', hudHpText, `${formatCompact(roundedHp)} / ${formatCompact(g.castleMaxHp)}`);
+  if (hudState.hpMax !== g.castleMaxHp) {
+    hudState.hpMax = g.castleMaxHp;
+    hudHpBar.max = g.castleMaxHp;
+  }
+  if (hudState.hpVal !== roundedHp) {
+    hudState.hpVal = roundedHp;
+    hudHpBar.value = roundedHp;
+  }
+  const hpState = pct <= 25 ? 'danger' : pct <= 55 ? 'warn' : 'ok';
+  if (hudState.hpState !== hpState) {
+    hudState.hpState = hpState;
+    hudHpBar.classList.toggle('warn', hpState === 'warn');
+    hudHpBar.classList.toggle('danger', hpState === 'danger');
+  }
 
   // Gold & Score
-  hudGold.textContent = g.unlimitedGold ? '∞' : formatCompact(g.gold);
-  hudScore.textContent = formatCompact(g.score);
+  syncText('gold', hudGold, g.unlimitedGold ? '∞' : formatCompact(g.gold));
+  syncText('score', hudScore, formatCompact(g.score));
 
   // Endless Siege status
-  hudWaveLabel.textContent = `Tier ${g.tier}`;
+  syncText('tier', hudWaveLabel, `Tier ${g.tier}`);
   if (g.phase === 'playing') {
-    const alive = g.enemies.filter((e) => e.state !== 'dead').length;
-    hudEnemiesLeft.textContent = `${formatTime(g.elapsed)} · ${alive} invader${alive === 1 ? '' : 's'}`;
+    const alive = g.getLivingEnemyCount();
+    syncText('sub', hudEnemiesLeft, `${formatTime(g.elapsed)} · ${alive} invader${alive === 1 ? '' : 's'}`);
   } else {
-    hudEnemiesLeft.textContent = 'Prepare your bow';
+    syncText('sub', hudEnemiesLeft, 'Prepare your bow');
   }
 
   // Siege condition badge (Wind / Blood Moon / Iron Rain / Warhorn)
   if (g.warhornTimer > 0) {
-    hudCondition.hidden = false;
-    hudCondition.classList.remove('blood-moon');
-    hudConditionText.textContent = `Warhorn ${Math.ceil(g.warhornTimer)}s`;
-    hudCondition.title = '+40% defender fire rate active';
+    const label = `Warhorn ${Math.ceil(g.warhornTimer)}s`;
+    if (hudState.condVis !== 'warhorn') {
+      hudState.condVis = 'warhorn';
+      hudCondition.hidden = false;
+      hudCondition.classList.remove('blood-moon');
+      hudCondition.title = '+40% defender fire rate active';
+    }
+    syncText('condText', hudConditionText, label);
   } else if (g.phase === 'playing' && g.condition && g.condition.label) {
-    hudCondition.hidden = false;
-    hudCondition.classList.toggle('blood-moon', g.condition.id === 'bloodMoon');
-    const dir = g.condition.wind < 0 ? '← ' : g.condition.wind > 0 ? '→ ' : '';
-    hudConditionText.textContent = `${dir}${g.condition.label}`;
-    hudCondition.title = g.condition.desc;
-  } else {
+    const condKey = `cond:${g.condition.id}`;
+    if (hudState.condVis !== condKey) {
+      hudState.condVis = condKey;
+      hudCondition.hidden = false;
+      hudCondition.classList.toggle('blood-moon', g.condition.id === 'bloodMoon');
+      hudCondition.title = g.condition.desc;
+      const dir = g.condition.wind < 0 ? '← ' : g.condition.wind > 0 ? '→ ' : '';
+      syncText('condText', hudConditionText, `${dir}${g.condition.label}`);
+    }
+  } else if (hudState.condVis !== 'none') {
+    hudState.condVis = 'none';
     hudCondition.hidden = true;
   }
 
   // Combo
   const mult = g.getComboMultiplier();
   if (mult > 1) {
-    hudCombo.hidden = false;
-    hudComboText.textContent = `${mult.toFixed(1).replace('.0', '')}× Combo (${g.combo})`;
-  } else {
+    if (hudState.comboHidden !== false) {
+      hudState.comboHidden = false;
+      hudCombo.hidden = false;
+    }
+    syncText('comboText', hudComboText, `${mult.toFixed(1).replace('.0', '')}× Combo (${g.combo})`);
+  } else if (hudState.comboHidden !== true) {
+    hudState.comboHidden = true;
     hudCombo.hidden = true;
   }
 
   // Konami Code Tier Warp control
-  cheatWarpForm.hidden = !g.unlimitedGold || g.phase === 'title';
+  const hideCheat = !g.unlimitedGold || g.phase === 'title';
+  if (hudState.hideCheat !== hideCheat) {
+    hudState.hideCheat = hideCheat;
+    cheatWarpForm.hidden = hideCheat;
+  }
   if (g.unlimitedGold && document.activeElement !== cheatWaveInput) {
-    cheatWaveInput.placeholder = `T${g.tier}`;
+    const ph = `T${g.tier}`;
+    if (hudState.cheatPh !== ph) {
+      hudState.cheatPh = ph;
+      cheatWaveInput.placeholder = ph;
+    }
   }
 
-  // Canvas cursor class & AI Focus Fire buttons
+  // Canvas cursor class & Grab toggle
   const showReticle = g.phase === 'playing' && !g.paused && !g.grabbedEnemy;
-  canvas.classList.toggle('reticle-active', showReticle);
-  canvas.classList.toggle('tool-grab', g.activeTool === 'grab');
-  canvas.classList.toggle('grabbing', Boolean(g.grabbedEnemy));
-
-  if (btnGrabMode) {
-    const grabOn = g.activeTool === 'grab';
-    btnGrabMode.classList.toggle('active', grabOn);
-    btnGrabMode.setAttribute('aria-pressed', String(grabOn));
+  const grabOn = g.activeTool === 'grab';
+  const isGrabbing = Boolean(g.grabbedEnemy);
+  if (hudState.showReticle !== showReticle) {
+    hudState.showReticle = showReticle;
+    canvas.classList.toggle('reticle-active', showReticle);
+  }
+  if (hudState.grabOn !== grabOn) {
+    hudState.grabOn = grabOn;
+    canvas.classList.toggle('tool-grab', grabOn);
+    if (btnGrabMode) {
+      btnGrabMode.classList.toggle('active', grabOn);
+      btnGrabMode.setAttribute('aria-pressed', String(grabOn));
+    }
+  }
+  if (hudState.isGrabbing !== isGrabbing) {
+    hudState.isGrabbing = isGrabbing;
+    canvas.classList.toggle('grabbing', isGrabbing);
   }
 
-  for (const btn of focusBtns) {
-    const active = btn.dataset.focus === g.focusTarget;
-    btn.classList.toggle('active', active);
-    btn.setAttribute('aria-checked', active ? 'true' : 'false');
-    // TODO(baseline/focusgroup): Replace manual roving tabIndex with focusgroupstart.
-    btn.tabIndex = active ? 0 : -1;
+  // AI Focus Fire buttons
+  if (hudState.focusTarget !== g.focusTarget) {
+    hudState.focusTarget = g.focusTarget;
+    for (const btn of focusBtns) {
+      const active = btn.dataset.focus === g.focusTarget;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+      // TODO(baseline/focusgroup): Replace manual roving tabIndex with focusgroupstart.
+      btn.tabIndex = active ? 0 : -1;
+    }
   }
 
   // Abilities cooldowns & tier locks
@@ -282,33 +335,236 @@ function syncHud(g) {
     const cd = g.cooldowns[key];
     const maxCd = g.getAbilityCooldownMax(key);
     const ratio = !unlocked ? 1 : maxCd > 0 ? Math.min(1, cd / maxCd) : 0;
-    abilityBtns[key].disabled = !unlocked || cd > 0 || g.phase !== 'playing';
-    abilityBtns[key].classList.toggle('targeting', unlocked && g.targetingAbility === key);
-    cdOverlays[key].style.transform = `scaleY(${ratio})`;
-    if (!unlocked) {
-      const t = ABILITY_BASE[key].unlockWave;
-      cdTexts[key].textContent = `T${t}`;
-      abilityBtns[key].title = `${ABILITY_BASE[key].name} — Unlocks at Tier ${t}`;
-    } else {
-      cdTexts[key].textContent = cd > 0 ? `${Math.ceil(cd)}s` : '';
-      abilityBtns[key].title = abilityBtns[key].dataset.baseTitle || ABILITY_BASE[key].name;
+    const disabled = !unlocked || cd > 0 || g.phase !== 'playing';
+    const targeting = unlocked && g.targetingAbility === key;
+    const ratioStr = ratio.toFixed(3);
+
+    if (hudState[`abDis:${key}`] !== disabled) {
+      hudState[`abDis:${key}`] = disabled;
+      abilityBtns[key].disabled = disabled;
+    }
+    if (hudState[`abTgt:${key}`] !== targeting) {
+      hudState[`abTgt:${key}`] = targeting;
+      abilityBtns[key].classList.toggle('targeting', targeting);
+    }
+    if (hudState[`abRatio:${key}`] !== ratioStr) {
+      hudState[`abRatio:${key}`] = ratioStr;
+      cdOverlays[key].style.transform = `scaleY(${ratioStr})`;
+    }
+    const cdLabel = !unlocked ? `T${ABILITY_BASE[key].unlockTier}` : cd > 0 ? `${Math.ceil(cd)}s` : '';
+    syncText(`abCd:${key}`, cdTexts[key], cdLabel);
+    if (hudState[`abUnl:${key}`] !== unlocked) {
+      hudState[`abUnl:${key}`] = unlocked;
+      abilityBtns[key].title = !unlocked
+        ? `${ABILITY_BASE[key].name} — Unlocks at Tier ${ABILITY_BASE[key].unlockTier}`
+        : abilityBtns[key].dataset.baseTitle || ABILITY_BASE[key].name;
     }
   }
 
-  armoryDot.hidden = !g.canAffordAnyUpgrade();
-  labelSpeed.textContent = `${g.gameSpeed}×`;
-  btnSpeed.classList.toggle('active', g.gameSpeed > 1);
-  btnSpeed.setAttribute('aria-label', `Game speed: ${g.gameSpeed}x`);
-  labelPause.textContent = g.paused ? 'Resume' : 'Pause';
-  btnPause.setAttribute('aria-label', g.paused ? 'Resume game' : 'Pause game');
-  btnPause.setAttribute('aria-pressed', String(Boolean(g.paused)));
+  const hideArmoryDot = !g.canAffordAnyUpgrade();
+  if (hudState.hideArmoryDot !== hideArmoryDot) {
+    hudState.hideArmoryDot = hideArmoryDot;
+    armoryDot.hidden = hideArmoryDot;
+  }
+  if (hudState.gameSpeed !== g.gameSpeed) {
+    hudState.gameSpeed = g.gameSpeed;
+    labelSpeed.textContent = `${g.gameSpeed}×`;
+    btnSpeed.classList.toggle('active', g.gameSpeed > 1);
+    btnSpeed.setAttribute('aria-label', `Game speed: ${g.gameSpeed}x`);
+  }
+  const paused = Boolean(g.paused);
+  if (hudState.paused !== paused) {
+    hudState.paused = paused;
+    labelPause.textContent = paused ? 'Resume' : 'Pause';
+    btnPause.setAttribute('aria-label', paused ? 'Resume game' : 'Pause game');
+    btnPause.setAttribute('aria-pressed', String(paused));
+  }
 }
 
-const ARMORY_CATEGORIES = {
-  offense: new Set(['bowPower', 'sharpshooter', 'ballista', 'mortar', 'abilities', 'veteran']),
-  castle: new Set(['wallFortify', 'moat', 'gateSpikes', 'brazier', 'belltower', 'treasury', 'towerArchers', 'barracks', 'masons']),
-  relics: new Set(['sunfire', 'aegis', 'cataclysm', 'warhorn', 'repair', 'healDefenders']),
-};
+const armoryCardCache = new Map();
+let lastArmoryOrder = '';
+
+function createHireButton(upgradeId, action, defenderKind) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'upgrade-buy-btn';
+  btn.dataset.upgradeId = upgradeId;
+  btn.dataset.action = action;
+  const label = document.createElement('span');
+  const price = document.createElement('span');
+  price.className = 'price';
+  btn.append(label, price);
+  btn.addEventListener('click', () => {
+    if (game.hireDefender(defenderKind)) {
+      renderArmory();
+    }
+  });
+  return { btn, label, price };
+}
+
+function getOrCreateArmoryCard(def) {
+  let entry = armoryCardCache.get(def.id);
+  if (entry) return entry;
+
+  const card = document.createElement('div');
+  card.className = `upgrade-card${def.isLegendary ? ' legendary' : ''}`;
+
+  const artWrap = document.createElement('div');
+  artWrap.className = 'upgrade-art-wrap';
+  artWrap.append(createUpgradeArt(def.id));
+
+  const lvlEl = document.createElement('span');
+  lvlEl.className = 'upgrade-lvl';
+  artWrap.append(lvlEl);
+
+  const content = document.createElement('div');
+  content.className = 'upgrade-content';
+
+  const nameEl = document.createElement('div');
+  nameEl.className = 'upgrade-name';
+  nameEl.textContent = def.name;
+
+  const descEl = document.createElement('p');
+  descEl.className = 'upgrade-desc';
+
+  const actions = document.createElement('div');
+  actions.className = 'upgrade-actions';
+
+  const buyBtn = document.createElement('button');
+  buyBtn.type = 'button';
+  buyBtn.className = 'upgrade-buy-btn';
+  buyBtn.dataset.upgradeId = def.id;
+  buyBtn.dataset.action = 'buy';
+
+  const actionSpan = document.createElement('span');
+  const priceSpan = document.createElement('span');
+  priceSpan.className = 'price';
+  buyBtn.append(actionSpan, priceSpan);
+  buyBtn.addEventListener('click', () => {
+    if (game.buyUpgrade(def.id)) {
+      renderArmory();
+    }
+  });
+  actions.append(buyBtn);
+
+  let hire = null;
+  let champ = null;
+  if (def.id === 'towerArchers') {
+    hire = createHireButton(def.id, 'hire', 'towerArchers');
+    actions.append(hire.btn);
+  } else if (def.id === 'barracks') {
+    hire = createHireButton(def.id, 'hire', 'barracks');
+    champ = createHireButton(def.id, 'hireChamp', 'champion');
+    actions.append(hire.btn, champ.btn);
+  }
+
+  let sellBtn = null;
+  if (!def.isConsumable) {
+    sellBtn = document.createElement('button');
+    sellBtn.type = 'button';
+    sellBtn.className = 'upgrade-sell-btn';
+    sellBtn.dataset.upgradeId = def.id;
+    sellBtn.dataset.action = 'sell';
+    sellBtn.addEventListener('click', () => {
+      if (game.sellUpgrade(def.id)) {
+        renderArmory();
+      }
+    });
+    actions.append(sellBtn);
+  }
+
+  content.append(nameEl, descEl, actions);
+  card.append(artWrap, content);
+
+  entry = { card, lvlEl, descEl, buyBtn, actionSpan, priceSpan, hire, champ, sellBtn };
+  armoryCardCache.set(def.id, entry);
+  return entry;
+}
+
+function updateArmoryCard(entry, def) {
+  const lvl = game.upgrades[def.id] || 0;
+  const unlocked = game.isUpgradeUnlocked(def.id);
+  const cost = game.getUpgradeCost(def.id);
+  const fullHp =
+    (def.id === 'repair' && game.castleHp >= game.castleMaxHp) ||
+    (def.id === 'healDefenders' && !game.hasInjuredDefender());
+  const combatLocked = Boolean(def.combatOnly && game.phase !== 'playing');
+  const canBuy = unlocked && !fullHp && !combatLocked && Number.isFinite(cost) && (game.unlimitedGold || game.gold >= cost);
+
+  entry.card.classList.toggle('locked', !unlocked);
+  entry.lvlEl.textContent = !unlocked ? `Tier ${def.unlockTier}` : def.isConsumable ? 'Instant' : `Rank ${lvl}`;
+
+  const baseDesc = def.desc(lvl);
+  if (def.id === 'towerArchers') {
+    const alive = game.getLivingArchersCount();
+    const fallen = game.getFallenArchersCount();
+    entry.descEl.textContent = `${baseDesc} (${alive}/12 stationed${fallen > 0 ? `, ${fallen} fallen` : ''})`;
+  } else if (def.id === 'barracks') {
+    const alive = game.getLivingPikemenCount();
+    const fallen = game.getFallenPikemenCount();
+    const champAlive = game.getLivingChampionsCount();
+    const champCap = game.getMaxChampions();
+    const champNote = champCap > 0 ? `, ${champAlive}/${champCap} Champ` : '';
+    entry.descEl.textContent = `${baseDesc} (${alive}/8 stationed${champNote}${fallen > 0 ? `, ${fallen} fallen` : ''})`;
+  } else {
+    entry.descEl.textContent = baseDesc;
+  }
+
+  entry.buyBtn.disabled = !canBuy;
+  entry.actionSpan.textContent = !unlocked
+    ? `Unlocks Tier ${def.unlockTier}`
+    : fullHp
+      ? def.id === 'healDefenders'
+        ? 'All Full'
+        : 'Wall Full'
+      : combatLocked
+        ? 'In Combat'
+        : def.isConsumable
+          ? 'Use'
+          : def.id === 'towerArchers' || def.id === 'barracks'
+            ? 'Train'
+            : 'Upgrade';
+
+  const showPrice = !unlocked || !fullHp;
+  entry.priceSpan.hidden = !showPrice;
+  if (showPrice) {
+    entry.priceSpan.textContent = `${formatCompact(cost)}g`;
+  }
+
+  if (entry.hire) {
+    const canHire = def.id === 'towerArchers' ? game.canHireArcher() : game.canHirePikeman();
+    entry.hire.btn.hidden = !canHire;
+    if (canHire) {
+      const hireCost = def.id === 'towerArchers' ? game.getHireArcherCost() : game.getHirePikemanCost();
+      entry.hire.btn.disabled = !game.unlimitedGold && game.gold < hireCost;
+      entry.hire.label.textContent =
+        def.id === 'towerArchers'
+          ? `Hire Archer (${game.getLivingArchersCount()}/12)`
+          : `Hire Pikeman (${game.getLivingPikemenCount()}/8)`;
+      entry.hire.price.textContent = `${formatCompact(hireCost)}g`;
+    }
+  }
+
+  if (entry.champ) {
+    const canHireChamp = game.canHireChampion();
+    entry.champ.btn.hidden = !canHireChamp;
+    if (canHireChamp) {
+      const champCost = game.getHireChampionCost();
+      entry.champ.btn.disabled = !game.unlimitedGold && game.gold < champCost;
+      entry.champ.label.textContent = `Hire Champion (${game.getLivingChampionsCount()}/${game.getMaxChampions()})`;
+      entry.champ.price.textContent = `${formatCompact(champCost)}g`;
+    }
+  }
+
+  if (entry.sellBtn) {
+    const sellValue = game.getUpgradeSellValue(def.id);
+    entry.sellBtn.hidden = sellValue <= 0;
+    if (sellValue > 0) {
+      entry.sellBtn.title = `Sell 1 rank for ${formatCompact(sellValue)} gold (75% refund)`;
+      entry.sellBtn.textContent = `Sell +${formatCompact(sellValue)}g`;
+    }
+  }
+}
 
 function renderArmory() {
   const prevFocus = document.activeElement;
@@ -319,212 +575,39 @@ function renderArmory() {
   armoryWaveSummary.textContent = `Tier ${game.tier} · ${formatTime(game.elapsed)} — Pause anytime to spend gold and fortify your defenses.`;
 
   const filteredDefs =
-    activeArmoryTab === 'all'
-      ? UPGRADE_DEFS
-      : UPGRADE_DEFS.filter((def) => ARMORY_CATEGORIES[activeArmoryTab]?.has(def.id));
+    activeArmoryTab === 'all' ? UPGRADE_DEFS : UPGRADE_DEFS.filter((def) => def.category === activeArmoryTab);
 
-  // Show unlocked items first, then upcoming locked teasers ordered by unlock wave
+  // Show unlocked items first, then upcoming locked teasers ordered by unlock tier
   const visibleDefs = filteredDefs.toSorted((a, b) => {
     const ua = game.isUpgradeUnlocked(a.id) ? 0 : 1;
     const ub = game.isUpgradeUnlocked(b.id) ? 0 : 1;
     if (ua !== ub) return ua - ub;
-    return (a.unlockWave || 1) - (b.unlockWave || 1);
+    return (a.unlockTier || 1) - (b.unlockTier || 1);
   });
 
-  const cards = visibleDefs.map((def) => {
-    const lvl = game.upgrades[def.id] || 0;
-    const unlocked = game.isUpgradeUnlocked(def.id);
-    const maxed = !def.isConsumable && !def.isRepeatable && lvl >= def.maxLevel;
-    const cost = game.getUpgradeCost(def.id);
-    const fullHp =
-      (def.id === 'repair' && game.castleHp >= game.castleMaxHp) ||
-      (def.id === 'healDefenders' && !game.hasInjuredDefender());
-    const combatLocked = Boolean(def.combatOnly && game.phase !== 'playing');
-    const canBuy = unlocked && !maxed && !fullHp && !combatLocked && (game.unlimitedGold || game.gold >= cost);
+  const orderKey = visibleDefs.map((d) => d.id).join(',');
+  const cards = [];
+  for (const def of visibleDefs) {
+    const entry = getOrCreateArmoryCard(def);
+    updateArmoryCard(entry, def);
+    cards.push(entry.card);
+  }
 
-    const card = document.createElement('div');
-    card.className = `upgrade-card${def.isLegendary ? ' legendary' : ''}${unlocked ? '' : ' locked'}`;
+  if (orderKey !== lastArmoryOrder) {
+    lastArmoryOrder = orderKey;
+    upgradeGrid.replaceChildren(...cards);
+  }
 
-    const artWrap = document.createElement('div');
-    artWrap.className = 'upgrade-art-wrap';
-    artWrap.append(createUpgradeArt(def.id));
-
-    const lvlEl = document.createElement('span');
-    lvlEl.className = 'upgrade-lvl';
-    lvlEl.textContent = !unlocked
-      ? `Tier ${def.unlockWave}`
-      : def.isConsumable
-        ? 'Instant'
-        : def.isRepeatable
-          ? `Rank ${lvl}`
-          : `Lvl ${lvl}/${def.maxLevel}`;
-    artWrap.append(lvlEl);
-
-    const content = document.createElement('div');
-    content.className = 'upgrade-content';
-
-    const nameEl = document.createElement('div');
-    nameEl.className = 'upgrade-name';
-    nameEl.textContent = def.name;
-
-    const descEl = document.createElement('p');
-    descEl.className = 'upgrade-desc';
-    const baseDesc = def.desc(lvl);
-    if (def.id === 'towerArchers') {
-      const alive = game.getLivingArchersCount();
-      const fallen = game.getFallenArchersCount();
-      descEl.textContent = `${baseDesc} (${alive}/12 stationed${fallen > 0 ? `, ${fallen} fallen` : ''})`;
-    } else if (def.id === 'barracks') {
-      const alive = game.getLivingPikemenCount();
-      const fallen = game.getFallenPikemenCount();
-      const champAlive = game.getLivingChampionsCount();
-      const champCap = game.getMaxChampions();
-      const champNote = champCap > 0 ? `, ${champAlive}/${champCap} Champ` : '';
-      descEl.textContent = `${baseDesc} (${alive}/8 stationed${champNote}${fallen > 0 ? `, ${fallen} fallen` : ''})`;
-    } else {
-      descEl.textContent = baseDesc;
-    }
-
-    const actions = document.createElement('div');
-    actions.className = 'upgrade-actions';
-
-    const buyBtn = document.createElement('button');
-    buyBtn.type = 'button';
-    buyBtn.className = 'upgrade-buy-btn';
-    buyBtn.dataset.upgradeId = def.id;
-    buyBtn.dataset.action = 'buy';
-    buyBtn.disabled = !canBuy;
-
-    const actionSpan = document.createElement('span');
-    actionSpan.textContent = !unlocked
-      ? `Unlocks Tier ${def.unlockWave}`
-      : maxed
-        ? 'Maxed'
-        : fullHp
-          ? def.id === 'healDefenders'
-            ? 'All Full'
-            : 'Wall Full'
-          : combatLocked
-            ? 'In Combat'
-            : def.isConsumable
-              ? 'Use'
-              : def.id === 'towerArchers' || def.id === 'barracks'
-                ? 'Train'
-                : 'Upgrade';
-    buyBtn.append(actionSpan);
-
-    if (!unlocked || (!maxed && !fullHp)) {
-      const priceSpan = document.createElement('span');
-      priceSpan.className = 'price';
-      priceSpan.textContent = `${formatCompact(cost)}g`;
-      buyBtn.append(priceSpan);
-    }
-
-    buyBtn.addEventListener('click', () => {
-      if (game.buyUpgrade(def.id)) {
-        renderArmory();
-      }
-    });
-
-    actions.append(buyBtn);
-
-    if (def.id === 'towerArchers' && game.canHireArcher()) {
-      const hireCost = game.getHireArcherCost();
-      const hireBtn = document.createElement('button');
-      hireBtn.type = 'button';
-      hireBtn.className = 'upgrade-buy-btn';
-      hireBtn.dataset.upgradeId = def.id;
-      hireBtn.dataset.action = 'hire';
-      hireBtn.disabled = !game.unlimitedGold && game.gold < hireCost;
-      const hLabel = document.createElement('span');
-      hLabel.textContent = `Hire Archer (${game.getLivingArchersCount()}/12)`;
-      const hPrice = document.createElement('span');
-      hPrice.className = 'price';
-      hPrice.textContent = `${formatCompact(hireCost)}g`;
-      hireBtn.append(hLabel, hPrice);
-      hireBtn.addEventListener('click', () => {
-        if (game.hireDefender('towerArchers')) {
-          renderArmory();
-        }
-      });
-      actions.append(hireBtn);
-    }
-
-    if (def.id === 'barracks') {
-      if (game.canHirePikeman()) {
-        const hireCost = game.getHirePikemanCost();
-        const hireBtn = document.createElement('button');
-        hireBtn.type = 'button';
-        hireBtn.className = 'upgrade-buy-btn';
-        hireBtn.dataset.upgradeId = def.id;
-        hireBtn.dataset.action = 'hire';
-        hireBtn.disabled = !game.unlimitedGold && game.gold < hireCost;
-        const hLabel = document.createElement('span');
-        hLabel.textContent = `Hire Pikeman (${game.getLivingPikemenCount()}/8)`;
-        const hPrice = document.createElement('span');
-        hPrice.className = 'price';
-        hPrice.textContent = `${formatCompact(hireCost)}g`;
-        hireBtn.append(hLabel, hPrice);
-        hireBtn.addEventListener('click', () => {
-          if (game.hireDefender('barracks')) {
-            renderArmory();
-          }
-        });
-        actions.append(hireBtn);
-      }
-      if (game.canHireChampion()) {
-        const champCost = game.getHireChampionCost();
-        const champBtn = document.createElement('button');
-        champBtn.type = 'button';
-        champBtn.className = 'upgrade-buy-btn';
-        champBtn.dataset.upgradeId = def.id;
-        champBtn.dataset.action = 'hireChamp';
-        champBtn.disabled = !game.unlimitedGold && game.gold < champCost;
-        const cLabel = document.createElement('span');
-        cLabel.textContent = `Hire Champion (${game.getLivingChampionsCount()}/${game.getMaxChampions()})`;
-        const cPrice = document.createElement('span');
-        cPrice.className = 'price';
-        cPrice.textContent = `${formatCompact(champCost)}g`;
-        champBtn.append(cLabel, cPrice);
-        champBtn.addEventListener('click', () => {
-          if (game.hireDefender('champion')) {
-            renderArmory();
-          }
-        });
-        actions.append(champBtn);
-      }
-    }
-
-    const sellValue = game.getUpgradeSellValue(def.id);
-    if (sellValue > 0) {
-      const sellBtn = document.createElement('button');
-      sellBtn.type = 'button';
-      sellBtn.className = 'upgrade-sell-btn';
-      sellBtn.dataset.upgradeId = def.id;
-      sellBtn.dataset.action = 'sell';
-      sellBtn.title = `Sell 1 rank for ${formatCompact(sellValue)} gold (75% refund)`;
-      sellBtn.textContent = `Sell +${formatCompact(sellValue)}g`;
-      sellBtn.addEventListener('click', () => {
-        if (game.sellUpgrade(def.id)) {
-          renderArmory();
-        }
-      });
-      actions.append(sellBtn);
-    }
-
-    content.append(nameEl, descEl, actions);
-    card.append(artWrap, content);
-    return card;
-  });
-
-  upgradeGrid.replaceChildren(...cards);
-
-  // Restore keyboard focus to the interacted upgrade button if still present
+  // Keep keyboard focus on an active button if the interacted control became disabled or hidden
   if (focusUpgradeId && focusAction && armoryDialog.open) {
-    const nextBtn =
-      upgradeGrid.querySelector(`button[data-upgrade-id="${focusUpgradeId}"][data-action="${focusAction}"]:not(:disabled)`) ||
-      upgradeGrid.querySelector(`button[data-upgrade-id="${focusUpgradeId}"]:not(:disabled)`);
-    if (nextBtn) nextBtn.focus({ preventScroll: true });
+    const stillFocused = document.activeElement === prevFocus && !prevFocus.disabled && !prevFocus.hidden;
+    if (!stillFocused) {
+      const nextBtn =
+        upgradeGrid.querySelector(
+          `button[data-upgrade-id="${focusUpgradeId}"][data-action="${focusAction}"]:not([hidden]):not(:disabled)`
+        ) || upgradeGrid.querySelector(`button[data-upgrade-id="${focusUpgradeId}"]:not([hidden]):not(:disabled)`);
+      if (nextBtn) nextBtn.focus({ preventScroll: true });
+    }
   }
 }
 
@@ -683,9 +766,7 @@ btnSpeed.addEventListener('click', () => {
 });
 
 btnPause.addEventListener('click', () => {
-  if (game.phase !== 'playing') return;
-  game.paused = !game.paused;
-  syncHud(game);
+  game.togglePause();
 });
 
 // Pause gameplay automatically when Help dialog opens via declarative Invoker Command
@@ -743,9 +824,8 @@ for (let i = 0; i < focusBtns.length; i++) {
 
 if (btnGrabMode) {
   btnGrabMode.addEventListener('click', () => {
-    game.activeTool = game.activeTool === 'grab' ? 'bow' : 'grab';
+    game.toggleGrabMode();
     btnGrabMode.blur();
-    syncHud(game);
   });
 }
 
@@ -817,12 +897,7 @@ window.addEventListener('keydown', (e) => {
 
   if (e.code === 'Space' || e.key === ' ') {
     e.preventDefault();
-    if (game.phase === 'playing' && !game.paused && !e.repeat && !game.grabbedEnemy) {
-      game.targetingAbility = null;
-      game.isDrawingBow = true;
-      game.bowPower = 0.36;
-      game.overdrawTimer = 0;
-      game.updateBowAim(game.pointerWorld);
+    if (!e.repeat && game.startBowDraw()) {
       spaceDrawing = true;
       syncHud(game);
     }
@@ -846,7 +921,7 @@ window.addEventListener('keydown', (e) => {
   } else if (k === 'f') {
     game.cycleGameSpeed();
   } else if (k === 'p') {
-    if (game.phase === 'playing') game.paused = !game.paused;
+    game.togglePause();
   } else if (k === 'm') {
     syncSoundIcons(sound.toggleMute());
   } else if (k === '?' || k === '/') {
@@ -860,34 +935,21 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   if ((e.code === 'Space' || e.key === ' ') && spaceDrawing) {
     spaceDrawing = false;
-    if (game.phase === 'playing' && !game.paused && game.isDrawingBow) {
-      game.firePlayerBow();
-    }
-    game.isDrawingBow = false;
-    game.bowPower = 0.35;
+    game.releaseBowDraw();
     syncHud(game);
   }
 });
 
 window.addEventListener('blur', () => {
   spaceDrawing = false;
-  game.isDrawingBow = false;
-  game.bowPower = 0.35;
-  if (game.grabbedEnemy) {
-    if (game.grabbedEnemy.state !== 'dead') {
-      game.grabbedEnemy.state = 'flung';
-      game.grabbedEnemy.vx = 0;
-      game.grabbedEnemy.vy = 0;
-    }
-    game.grabbedEnemy = null;
-    game.grabSamples = [];
-  }
+  game.cancelActiveInputs();
 });
 
-// Responsive resize (tracks both window resize AND HUD/dock line-wrap reflows)
-window.addEventListener('resize', () => renderer.resize());
+// Responsive resize (ResizeObserver tracks both window resize and HUD/dock line-wrap reflows)
 if (typeof ResizeObserver !== 'undefined' && stageWrap) {
   new ResizeObserver(() => renderer.resize()).observe(stageWrap);
+} else {
+  window.addEventListener('resize', () => renderer.resize());
 }
 renderer.resize();
 

@@ -17,6 +17,7 @@ export class Renderer {
     this.offsetX = 0;
     this.offsetY = 0;
     this.dpr = window.devicePixelRatio || 1;
+    this._skyGradients = new Array(SKY_MOODS.length).fill(null);
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     this.reducedMotion = motionQuery.matches;
     this.shakeEnabled = !this.reducedMotion;
@@ -111,9 +112,13 @@ export class Renderer {
       : Math.min(SKY_MOODS.length - 1, Math.floor((game.tier - 1) / 2));
     const mood = SKY_MOODS[moodIdx];
 
-    const grad = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
-    grad.addColorStop(0, mood.top);
-    grad.addColorStop(1, mood.bottom);
+    let grad = this._skyGradients[moodIdx];
+    if (!grad) {
+      grad = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+      grad.addColorStop(0, mood.top);
+      grad.addColorStop(1, mood.bottom);
+      this._skyGradients[moodIdx] = grad;
+    }
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, WORLD_W, GROUND_Y);
 
@@ -922,22 +927,7 @@ export class Renderer {
     const count = Math.min(12, (game.towerArchers || []).length);
     if (count <= 0) return;
 
-    const hasTower = game.upgrades.wallFortify >= 1;
-    const slots = [
-      { x: CASTLE_X - 62, y: CASTLE_TOP_Y },
-      { x: CASTLE_X - 96, y: CASTLE_TOP_Y },
-      { x: 40, y: hasTower ? CASTLE_TOP_Y - 95 : CASTLE_TOP_Y },
-      { x: 76, y: hasTower ? CASTLE_TOP_Y - 95 : CASTLE_TOP_Y },
-      { x: CASTLE_X - 128, y: CASTLE_TOP_Y },
-      { x: 58, y: hasTower ? CASTLE_TOP_Y - 95 : CASTLE_TOP_Y },
-      { x: CASTLE_X - 154, y: CASTLE_TOP_Y },
-      { x: CASTLE_X - 42, y: CASTLE_TOP_Y },
-      // Mid-wall timber hoarding gallery slots (9-12)
-      { x: CASTLE_X - 32, y: CASTLE_TOP_Y + 80 },
-      { x: CASTLE_X - 66, y: CASTLE_TOP_Y + 80 },
-      { x: CASTLE_X - 100, y: CASTLE_TOP_Y + 80 },
-      { x: CASTLE_X - 134, y: CASTLE_TOP_Y + 80 },
-    ];
+    const slots = game.getTowerArcherSlots();
 
     // Draw medieval timber archer gallery ledge when 9+ archers are stationed
     if (count >= 9) {
@@ -964,7 +954,7 @@ export class Renderer {
       if (!slot) continue;
 
       ctx.save();
-      ctx.translate(slot.x, slot.y);
+      ctx.translate(slot.x, slot.footY);
       ctx.strokeStyle = archerState && archerState.hitFlash > 0 ? '#c2352b' : '#1e1b18';
       ctx.lineWidth = 2.4;
       ctx.lineCap = 'round';

@@ -98,7 +98,7 @@ export class Enemy {
     if (this.state === 'dead') return false;
     this.hp -= amount;
     this.hitFlash = 0.14;
-    if (knockbackX && !this.spec.isBoss && this.type !== 'ram' && this.type !== 'catapult' && this.type !== 'juggernaut') {
+    if (knockbackX && !this.spec.isHeavy) {
       this.x = Math.min(RIGHT_BARRIER_X, this.x + knockbackX);
     }
     if (knockbackY && this.canBeGrabbed && this.state !== 'climb') {

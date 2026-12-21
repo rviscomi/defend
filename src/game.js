@@ -5,15 +5,66 @@ import {
   formatCompact,
   GRAVITY,
   GROUND_Y,
-  PERFECT_OVERDRAW_RANK,
   RIGHT_BARRIER_X,
   SIEGE_CONDITIONS,
   TIER_DURATION,
-  UPGRADE_DEFS,
   WORLD_W,
 } from './constants.js';
 import { sound } from './audio.js';
 import { Enemy, FloatingText, Particle, Pikeman, Projectile, TarPool } from './entities.js';
+import { clearSavedRunData, loadRecordData, loadSavedRunData, saveRecordData, saveRunData } from './storage.js';
+import {
+  createInitialUpgrades,
+  getAbilityCooldown,
+  getAbilityPowerMult,
+  getAegisDamageMult,
+  getAegisHpMult,
+  getAegisShockBaseDmg,
+  getBallistaBaseDmg,
+  getBallistaCooldown,
+  getBallistaPierce,
+  getBelltowerBaseDmg,
+  getBelltowerCooldown,
+  getBelltowerHealCutPct,
+  getBelltowerSlowDuration,
+  getBowBaseSpeed,
+  getBowChargeRate,
+  getBowDamageMult,
+  getBowShotCount,
+  getBrazierFireMult,
+  getBrazierTarDurationBonus,
+  getCatapultBoulderCount,
+  getComboBountyBonus,
+  getGateSpikesBaseDmg,
+  getHeadshotMult,
+  getMasonsHealPctPerSec,
+  getMasonsRepairDelay,
+  getMasonsTickInterval,
+  getMaxChampions,
+  getMoatBaseDps,
+  getMoatSlowPct,
+  getMoatWidth,
+  getMortarBaseDmg,
+  getMortarCooldown,
+  getMortarRadius,
+  getOverdrawWindow,
+  getPikemanRankMult,
+  getSunfireBaseDps,
+  getSunfireBeamCount,
+  getTowerArcherBaseHp,
+  getTowerArcherCooldown,
+  getTowerArcherRankMult,
+  getTreasuryGoldMult,
+  getTreasuryTierBonus,
+  getUpgradeCostFor,
+  getUpgradeSellValueFor,
+  getVeteranMult,
+  getWallFortifyMult,
+  hasBowFireArrows,
+  PERFECT_OVERDRAW_RANK,
+  UPGRADE_BY_ID,
+  UPGRADE_DEFS,
+} from './upgrades.js';
 import {
   getBossCountForTier,
   getConditionForTier,
@@ -23,9 +74,31 @@ import {
   pickEnemyType,
 } from './waves.js';
 
-const STORAGE_KEY = 'stick_bastion_records_v1';
-const SAVE_KEY = 'stick_bastion_save_v1';
 const GAME_SPEED_STEPS = [1, 2, 4, 8];
+const BOW_BASE_POWER = 0.35;
+
+function buildTowerArcherSlots(hasTower) {
+  const towerFootY = hasTower ? CASTLE_TOP_Y - 95 : CASTLE_TOP_Y;
+  const coords = [
+    [CASTLE_X - 62, CASTLE_TOP_Y],
+    [CASTLE_X - 96, CASTLE_TOP_Y],
+    [40, towerFootY],
+    [76, towerFootY],
+    [CASTLE_X - 128, CASTLE_TOP_Y],
+    [58, towerFootY],
+    [CASTLE_X - 154, CASTLE_TOP_Y],
+    [CASTLE_X - 42, CASTLE_TOP_Y],
+    // Mid-wall timber hoarding gallery slots (9-12)
+    [CASTLE_X - 32, CASTLE_TOP_Y + 80],
+    [CASTLE_X - 66, CASTLE_TOP_Y + 80],
+    [CASTLE_X - 100, CASTLE_TOP_Y + 80],
+    [CASTLE_X - 134, CASTLE_TOP_Y + 80],
+  ];
+  return Object.freeze(coords.map(([x, footY]) => Object.freeze({ x, y: footY - 28, footY })));
+}
+
+const TOWER_SLOTS_BASE = buildTowerArcherSlots(false);
+const TOWER_SLOTS_WITH_TOWER = buildTowerArcherSlots(true);
 
 export class Game {
   constructor(callbacks) {
@@ -61,29 +134,7 @@ export class Game {
     this.combo = 0;
     this.comboTimer = 0;
 
-    this.upgrades = {
-      bowPower: 0,
-      sharpshooter: 0,
-      wallFortify: 0,
-      moat: 0,
-      gateSpikes: 0,
-      brazier: 0,
-      belltower: 0,
-      treasury: 0,
-      towerArchers: 0,
-      barracks: 0,
-      abilities: 0,
-      ballista: 0,
-      mortar: 0,
-      masons: 0,
-      veteran: 0,
-      warhorn: 0,
-      repair: 0,
-      healDefenders: 0,
-      sunfire: 0,
-      aegis: 0,
-      cataclysm: 0,
-    };
+    this.upgrades = createInitialUpgrades();
 
     this.condition = SIEGE_CONDITIONS.calm;
     this.warhornTimer = 0;
@@ -109,7 +160,7 @@ export class Game {
     this.pointerWorld = { x: 640, y: 400 };
     this.bowAimAngle = -0.25;
     this.isDrawingBow = false;
-    this.bowPower = 0.35;
+    this.bowPower = BOW_BASE_POWER;
 
     // Grab & fling state
     this.grabbedEnemy = null;
@@ -123,7 +174,6 @@ export class Game {
     this.tarPools = [];
     this.particles = [];
     this.floatingTexts = [];
-    this.towerArcherTimers = [0.6, 1.1, 1.5, 1.9];
     this.towerArchers = [];
     this.masonTimer = 0;
     this.wallDamageCooldown = 0;
@@ -148,7 +198,7 @@ export class Game {
   }
 
   getBowSpeed() {
-    const baseSpeed = 740 + this.upgrades.bowPower * 48;
+    const baseSpeed = getBowBaseSpeed(this.upgrades.bowPower);
     return baseSpeed * (0.42 + this.bowPower * 0.72);
   }
 
@@ -161,31 +211,28 @@ export class Game {
   }
 
   getAbilityCooldownMax(key) {
-    const base = ABILITY_BASE[key].cooldown;
-    // Smooth asymptotic reduction every rank toward a 0.5s floor
-    return 0.5 + (base - 0.5) * Math.pow(0.88, this.upgrades.abilities);
+    return getAbilityCooldown(ABILITY_BASE[key].cooldown, this.upgrades.abilities);
   }
 
   getVeteranMultiplier() {
-    return Math.pow(1.14, this.upgrades.veteran || 0);
+    return getVeteranMult(this.upgrades.veteran || 0);
   }
 
   computeCastleMaxHp() {
     const base = this.isHardcore ? 440 : 500;
-    const fort = Math.pow(1.18, this.upgrades.wallFortify || 0);
+    const fort = getWallFortifyMult(this.upgrades.wallFortify || 0);
     const aegisLvl = this.upgrades.aegis || 0;
-    const aegisMult = Math.pow(1.15, aegisLvl);
+    const aegisMult = getAegisHpMult(aegisLvl);
     const aegisFlat = aegisLvl > 0 ? 350 : 0;
     return Math.round(base * fort * aegisMult) + aegisFlat;
   }
 
   getBrazierFireMult() {
-    return Math.pow(1.2, this.upgrades.brazier || 0);
+    return getBrazierFireMult(this.upgrades.brazier || 0);
   }
 
   getAegisDamageMult() {
-    const lvl = this.upgrades.aegis || 0;
-    return lvl <= 0 ? 1.0 : Math.max(0.25, 0.7 * Math.pow(0.85, lvl - 1));
+    return getAegisDamageMult(this.upgrades.aegis || 0);
   }
 
   getDefenderHaste() {
@@ -199,41 +246,31 @@ export class Game {
   isOverdrawSweetSpot() {
     if (!this.isDrawingBow || this.bowPower < 0.96) return false;
     if (this.hasGuaranteedOverdraw()) return true;
-    const windowSec = 0.45 + Math.min(0.8, (this.upgrades.sharpshooter || 0) * 0.08);
+    const windowSec = getOverdrawWindow(this.upgrades.sharpshooter || 0);
     return this.overdrawTimer > 0 && this.overdrawTimer <= windowSec;
   }
 
   getHeadshotMultiplier() {
-    return 2.2 * Math.pow(1.15, this.upgrades.sharpshooter || 0);
+    return getHeadshotMult(this.upgrades.sharpshooter || 0);
   }
 
   getUpgradeCost(id) {
-    const def = UPGRADE_DEFS.find((u) => u.id === id);
-    if (!def) return 9999;
-    const lvl = this.upgrades[id] || 0;
-    if (def.isConsumable) {
-      const tiersSinceUnlock = Math.max(0, this.tier - (def.unlockWave || 1));
-      return Math.round(def.baseCost * Math.pow(1.1, tiersSinceUnlock));
-    }
-    return Math.round(def.baseCost * Math.pow(def.costScale, lvl));
+    const def = UPGRADE_BY_ID.get(id);
+    return getUpgradeCostFor(def, this.upgrades[id] || 0, this.tier);
   }
 
   getUpgradeSellValue(id) {
-    const def = UPGRADE_DEFS.find((u) => u.id === id);
-    if (!def || def.isConsumable) return 0;
-    const lvl = this.upgrades[id] || 0;
-    if (lvl <= 0) return 0;
-    const prevCost = Math.round(def.baseCost * Math.pow(def.costScale, lvl - 1));
-    return Math.round(prevCost * 0.75);
+    const def = UPGRADE_BY_ID.get(id);
+    return getUpgradeSellValueFor(def, this.upgrades[id] || 0);
   }
 
   sellUpgrade(id) {
-    const def = UPGRADE_DEFS.find((u) => u.id === id);
+    const def = UPGRADE_BY_ID.get(id);
     if (!def || def.isConsumable) return false;
     const lvl = this.upgrades[id] || 0;
     if (lvl <= 0) return false;
 
-    const refund = this.getUpgradeSellValue(id);
+    const refund = getUpgradeSellValueFor(def, lvl);
     this.upgrades[id] = lvl - 1;
     this.gold += refund;
 
@@ -287,15 +324,15 @@ export class Game {
     const cfg = ABILITY_BASE[key];
     if (!cfg) return false;
     if (this.unlimitedGold) return true;
-    return this.tier >= (cfg.unlockWave || 1);
+    return this.tier >= (cfg.unlockTier || 1);
   }
 
   isUpgradeUnlocked(id) {
-    const def = UPGRADE_DEFS.find((u) => u.id === id);
+    const def = UPGRADE_BY_ID.get(id);
     if (!def) return false;
     if (this.unlimitedGold) return true;
     if ((this.upgrades[id] || 0) > 0) return true;
-    return this.tier >= (def.unlockWave || 1);
+    return this.tier >= (def.unlockTier || 1);
   }
 
   hasInjuredDefender() {
@@ -310,28 +347,30 @@ export class Game {
     if (this.canHirePikeman() && (this.unlimitedGold || this.gold >= this.getHirePikemanCost())) return true;
     if (this.canHireChampion() && (this.unlimitedGold || this.gold >= this.getHireChampionCost())) return true;
     for (const def of UPGRADE_DEFS) {
-      if (!this.isUpgradeUnlocked(def.id)) continue;
+      const lvl = this.upgrades[def.id] || 0;
+      const unlocked = this.unlimitedGold || lvl > 0 || this.tier >= (def.unlockTier || 1);
+      if (!unlocked) continue;
       if (def.combatOnly && this.phase !== 'playing') continue;
       if (def.id === 'repair' && this.castleHp >= this.castleMaxHp) continue;
       if (def.id === 'healDefenders' && !this.hasInjuredDefender()) continue;
-      const lvl = this.upgrades[def.id] || 0;
-      if (!def.isConsumable && !def.isRepeatable && lvl >= def.maxLevel) continue;
-      if (this.unlimitedGold || this.gold >= this.getUpgradeCost(def.id)) return true;
+      const cost = getUpgradeCostFor(def, lvl, this.tier);
+      if (!Number.isFinite(cost)) continue;
+      if (this.unlimitedGold || this.gold >= cost) return true;
     }
     return false;
   }
 
   buyUpgrade(id) {
-    const def = UPGRADE_DEFS.find((u) => u.id === id);
+    const def = UPGRADE_BY_ID.get(id);
     if (!def) return false;
     if (!this.isUpgradeUnlocked(id)) return false;
     if (def.combatOnly && this.phase !== 'playing') return false;
     const lvl = this.upgrades[id] || 0;
-    if (!def.isConsumable && !def.isRepeatable && lvl >= def.maxLevel) return false;
     if (id === 'repair' && this.castleHp >= this.castleMaxHp) return false;
     if (id === 'healDefenders' && !this.hasInjuredDefender()) return false;
 
-    const cost = this.getUpgradeCost(id);
+    const cost = getUpgradeCostFor(def, lvl, this.tier);
+    if (!Number.isFinite(cost)) return false;
     if (!this.unlimitedGold && this.gold < cost) return false;
 
     if (!this.unlimitedGold) {
@@ -448,20 +487,39 @@ export class Game {
   }
 
   getMaxChampions() {
-    const lvl = this.upgrades.barracks || 0;
-    return lvl >= 10 ? 2 : lvl >= 6 ? 1 : 0;
+    return getMaxChampions(this.upgrades.barracks || 0);
+  }
+
+  getLivingEnemyCount() {
+    let n = 0;
+    for (const e of this.enemies) {
+      if (e.state !== 'dead') n++;
+    }
+    return n;
   }
 
   getLivingPikemenCount() {
-    return this.pikemen.filter((p) => p.alive && !p.isChampion).length;
+    let n = 0;
+    for (const p of this.pikemen) {
+      if (p.alive && !p.isChampion) n++;
+    }
+    return n;
   }
 
   getLivingChampionsCount() {
-    return this.pikemen.filter((p) => p.alive && p.isChampion).length;
+    let n = 0;
+    for (const p of this.pikemen) {
+      if (p.alive && p.isChampion) n++;
+    }
+    return n;
   }
 
   getLivingArchersCount() {
-    return this.towerArchers.filter((a) => a.alive).length;
+    let n = 0;
+    for (const a of this.towerArchers) {
+      if (a.alive) n++;
+    }
+    return n;
   }
 
   canHireArcher() {
@@ -491,66 +549,59 @@ export class Game {
   addTowerArcher() {
     const lvl = this.upgrades.towerArchers || 0;
     const vet = this.getVeteranMultiplier();
-    const maxHp = Math.round((75 + lvl * 18) * vet);
+    const maxHp = Math.round(getTowerArcherBaseHp(lvl) * vet);
     const dead = this.towerArchers.find((a) => !a.alive);
     if (dead) {
       dead.alive = true;
       dead.hp = maxHp;
       dead.maxHp = maxHp;
       dead.hitFlash = 0;
+      dead.fireTimer = 0.3 + Math.random() * 1.1;
       return dead;
     }
     if (this.towerArchers.length >= 12) return null;
-    const a = { alive: true, hp: maxHp, maxHp, hitFlash: 0 };
+    const a = { alive: true, hp: maxHp, maxHp, hitFlash: 0, fireTimer: 0.3 + Math.random() * 1.1 };
     this.towerArchers.push(a);
     return a;
   }
 
   hireDefender(kind) {
-    if (kind === 'towerArchers') {
-      if (!this.canHireArcher()) return false;
-      const cost = this.getHireArcherCost();
-      if (!this.unlimitedGold && this.gold < cost) return false;
-      if (!this.unlimitedGold) this.gold -= cost;
-      this.addTowerArcher();
-      this.syncTowerArchers();
-      sound.playCoin();
-      this.saveRun();
-      this.callbacks.onHudUpdate(this);
-      return true;
-    }
-    if (kind === 'barracks') {
-      if (!this.canHirePikeman()) return false;
-      const cost = this.getHirePikemanCost();
-      if (!this.unlimitedGold && this.gold < cost) return false;
-      if (!this.unlimitedGold) this.gold -= cost;
-      this.addRegularPikeman();
-      sound.playCoin();
-      this.saveRun();
-      this.callbacks.onHudUpdate(this);
-      return true;
-    }
-    if (kind === 'champion') {
-      if (!this.canHireChampion()) return false;
-      const cost = this.getHireChampionCost();
-      if (!this.unlimitedGold && this.gold < cost) return false;
-      if (!this.unlimitedGold) this.gold -= cost;
-      this.addChampion();
-      sound.playCoin();
-      this.saveRun();
-      this.callbacks.onHudUpdate(this);
-      return true;
-    }
-    return false;
+    const cfg = {
+      towerArchers: {
+        canHire: () => this.canHireArcher(),
+        getCost: () => this.getHireArcherCost(),
+        add: () => {
+          this.addTowerArcher();
+          this.syncTowerArchers();
+        },
+      },
+      barracks: {
+        canHire: () => this.canHirePikeman(),
+        getCost: () => this.getHirePikemanCost(),
+        add: () => this.addRegularPikeman(),
+      },
+      champion: {
+        canHire: () => this.canHireChampion(),
+        getCost: () => this.getHireChampionCost(),
+        add: () => this.addChampion(),
+      },
+    }[kind];
+    if (!cfg || !cfg.canHire()) return false;
+    const cost = cfg.getCost();
+    if (!this.unlimitedGold && this.gold < cost) return false;
+    if (!this.unlimitedGold) this.gold -= cost;
+    cfg.add();
+    sound.playCoin();
+    this.saveRun();
+    this.callbacks.onHudUpdate(this);
+    return true;
   }
 
   syncPikemen() {
     const lvl = this.upgrades.barracks;
     const maxChamps = this.getMaxChampions();
     const vet = this.getVeteranMultiplier();
-    const baseRanks = Math.min(8, lvl);
-    const extraRanks = Math.max(0, lvl - 8);
-    const rankMult = Math.pow(1.18, Math.max(0, baseRanks - 1)) * Math.pow(1.28, extraRanks);
+    const rankMult = getPikemanRankMult(lvl);
 
     const regulars = this.pikemen.filter((p) => !p.isChampion).slice(0, 8);
     const champs = this.pikemen.filter((p) => p.isChampion).slice(0, maxChamps);
@@ -583,8 +634,7 @@ export class Game {
     this.condition = SIEGE_CONDITIONS[getConditionForTier(newTier)] || SIEGE_CONDITIONS.calm;
 
     // Periodic Treasury bounty keeps the economy flowing seamlessly with no wave breaks
-    const tLvl = this.upgrades.treasury || 0;
-    const treasuryBonus = tLvl > 0 ? Math.round(40 * Math.pow(1.2, tLvl - 1) * tLvl) : 0;
+    const treasuryBonus = getTreasuryTierBonus(this.upgrades.treasury || 0);
     const bonus = 20 + newTier * 7 + treasuryBonus;
     this.gold += bonus;
     this.score += 300 * newTier;
@@ -650,7 +700,7 @@ export class Game {
 
     // Bow draw charging + Overdraw sweet spot
     if (this.isDrawingBow) {
-      const chargeRate = (1.15 + this.upgrades.bowPower * 0.14) * this.getDefenderHaste();
+      const chargeRate = getBowChargeRate(this.upgrades.bowPower) * this.getDefenderHaste();
       this.bowPower = Math.min(1, this.bowPower + step * chargeRate);
       if (this.bowPower >= 0.96) {
         this.overdrawTimer += step;
@@ -702,11 +752,11 @@ export class Game {
     }
     if (this.upgrades.masons > 0 && this.wallDamageCooldown <= 0 && this.castleHp < this.castleMaxHp && this.phase === 'playing') {
       const mLvl = this.upgrades.masons;
-      const tickInterval = Math.max(0.25, Math.pow(0.92, mLvl - 1));
+      const tickInterval = getMasonsTickInterval(mLvl);
       this.masonTimer += step;
       if (this.masonTimer >= tickInterval) {
         this.masonTimer -= tickInterval;
-        const healPerSec = Math.max(mLvl * 3, this.castleMaxHp * mLvl * 0.014 * Math.pow(1.06, mLvl - 1));
+        const healPerSec = Math.max(mLvl * 3, this.castleMaxHp * (getMasonsHealPctPerSec(mLvl) / 100));
         const heal = Math.max(1, Math.round(healPerSec * tickInterval));
         this.castleHp = Math.min(this.castleMaxHp, this.castleHp + heal);
       }
@@ -791,28 +841,13 @@ export class Game {
   }
 
   getTowerArcherSlots() {
-    const hasTower = this.upgrades.wallFortify >= 1;
-    return [
-      { x: CASTLE_X - 62, y: CASTLE_TOP_Y - 28 },
-      { x: CASTLE_X - 96, y: CASTLE_TOP_Y - 28 },
-      { x: 40, y: hasTower ? CASTLE_TOP_Y - 123 : CASTLE_TOP_Y - 28 },
-      { x: 76, y: hasTower ? CASTLE_TOP_Y - 123 : CASTLE_TOP_Y - 28 },
-      { x: CASTLE_X - 128, y: CASTLE_TOP_Y - 28 },
-      { x: 58, y: hasTower ? CASTLE_TOP_Y - 123 : CASTLE_TOP_Y - 28 },
-      { x: CASTLE_X - 154, y: CASTLE_TOP_Y - 28 },
-      { x: CASTLE_X - 42, y: CASTLE_TOP_Y - 28 },
-      // Mid-wall timber hoarding gallery slots (9-12)
-      { x: CASTLE_X - 32, y: CASTLE_TOP_Y + 52 },
-      { x: CASTLE_X - 66, y: CASTLE_TOP_Y + 52 },
-      { x: CASTLE_X - 100, y: CASTLE_TOP_Y + 52 },
-      { x: CASTLE_X - 134, y: CASTLE_TOP_Y + 52 },
-    ];
+    return this.upgrades.wallFortify >= 1 ? TOWER_SLOTS_WITH_TOWER : TOWER_SLOTS_BASE;
   }
 
   syncTowerArchers() {
     const lvl = this.upgrades.towerArchers || 0;
     const vet = this.getVeteranMultiplier();
-    const maxHp = Math.round((75 + lvl * 18) * vet);
+    const maxHp = Math.round(getTowerArcherBaseHp(lvl) * vet);
 
     if (this.towerArchers.length > 12) {
       this.towerArchers.length = 12;
@@ -829,11 +864,58 @@ export class Game {
   }
 
   getFallenPikemenCount() {
-    return this.pikemen.filter((p) => !p.alive).length;
+    let n = 0;
+    for (const p of this.pikemen) {
+      if (!p.alive) n++;
+    }
+    return n;
   }
 
   getFallenArchersCount() {
-    return this.towerArchers.filter((a) => !a.alive).length;
+    let n = 0;
+    for (const a of this.towerArchers) {
+      if (!a.alive) n++;
+    }
+    return n;
+  }
+
+  isGroundedEnemy(e) {
+    return (
+      e.state !== 'dead' &&
+      e.state !== 'grabbed' &&
+      e.state !== 'flung' &&
+      e.state !== 'climb' &&
+      e.state !== 'glide'
+    );
+  }
+
+  getMoatSlowMult(e) {
+    const lvl = this.upgrades.moat || 0;
+    if (lvl > 0 && e.state === 'march' && e.x >= CASTLE_X && e.x <= this.getMoatRight()) {
+      return 1 - getMoatSlowPct(lvl) / 100;
+    }
+    return 1.0;
+  }
+
+  getEnemySlowMult(e) {
+    return Math.min(e.slowTimer > 0 ? 0.48 : 1.0, this.getMoatSlowMult(e));
+  }
+
+  getEnemyMoveSpeed(e) {
+    const slowMult = this.getEnemySlowMult(e);
+    const rallyMult = e.ralliedTimer > 0 ? 1.28 : 1.0;
+    const condSpeed = this.condition.speedMult || 1.0;
+    return e.speed * slowMult * rallyMult * condSpeed;
+  }
+
+  getEnemyVelocity(e) {
+    if (e.state === 'march' || e.state === 'glide') {
+      return { vx: -this.getEnemyMoveSpeed(e), vy: 0 };
+    }
+    if (e.state === 'climb' && e.y > CASTLE_TOP_Y + 8) {
+      return { vx: 0, vy: -(e.spec.climbSpeed || 42) * this.getEnemySlowMult(e) };
+    }
+    return { vx: 0, vy: 0 };
   }
 
   damageTowerArcher(index, amount) {
@@ -916,11 +998,6 @@ export class Game {
     const count = Math.min(12, this.towerArchers.length);
     if (count <= 0 || this.phase !== 'playing') return;
 
-    this.syncTowerArchers();
-    while (this.towerArcherTimers.length < count) {
-      this.towerArcherTimers.push(0.3 + Math.random() * 1.1);
-    }
-
     for (const a of this.towerArchers) {
       if (a.hitFlash > 0) a.hitFlash = Math.max(0, a.hitFlash - dt);
     }
@@ -945,38 +1022,25 @@ export class Game {
     const vet = this.getVeteranMultiplier();
     const hasBrazier = this.upgrades.brazier > 0;
     const brazierBonus = this.getBrazierFireMult();
-    const rankMult = Math.pow(1.18, lvl);
+    const rankMult = getTowerArcherRankMult(lvl);
     const bowScale = Math.pow(1.12, this.upgrades.bowPower);
     const arrowDmg = Math.round(14 * bowScale * vet * brazierBonus * rankMult);
+    const cooldownBase = getTowerArcherCooldown(lvl);
 
     for (let i = 0; i < count; i++) {
-      if (!this.towerArchers[i] || !this.towerArchers[i].alive) continue;
-      this.towerArcherTimers[i] -= dt * haste;
-      if (this.towerArcherTimers[i] <= 0) {
-        this.towerArcherTimers[i] = Math.max(0.75, 1.85 - Math.min(0.95, lvl * 0.08)) + Math.random() * 0.25;
+      const archer = this.towerArchers[i];
+      if (!archer || !archer.alive) continue;
+      archer.fireTimer -= dt * haste;
+      if (archer.fireTimer <= 0) {
+        archer.fireTimer = cooldownBase + Math.random() * 0.25;
         const target = this.pickArcherTarget(liveEnemies, incomingDmgMap);
         if (!target) continue;
 
         const slot = slots[i];
         const aimY = target.y - target.spec.height * 0.6;
-        const condSpd = this.condition.speedMult || 1.0;
-        const rallyMult = target.ralliedTimer > 0 ? 1.25 : 1.0;
-        const moatSlow =
-          this.upgrades.moat > 0 &&
-          target.state === 'march' &&
-          target.x >= CASTLE_X &&
-          target.x <= this.getMoatRight()
-            ? 1 - Math.min(0.7, 0.28 + this.upgrades.moat * 0.12)
-            : 1.0;
-        const slowMult = Math.min(target.slowTimer > 0 ? 0.48 : 1.0, moatSlow);
-        const effSpeed = target.speed * condSpd * rallyMult * slowMult;
 
         // 2-pass lead prediction using actual flightTime for marching, gliding, and climbing enemies
-        const targetVx = target.state === 'march' || target.state === 'glide' ? -effSpeed : 0;
-        const targetVy =
-          target.state === 'climb' && target.y > CASTLE_TOP_Y + 8
-            ? -(target.spec.climbSpeed || 42) * slowMult
-            : 0;
+        const { vx: targetVx, vy: targetVy } = this.getEnemyVelocity(target);
 
         let flightTime = Math.max(0.28, Math.min(1.05, Math.hypot(target.x - slot.x, aimY - slot.y) / 760));
         let dx = target.x + targetVx * flightTime - slot.x;
@@ -1047,18 +1111,11 @@ export class Game {
     let dy = baseAimY - originY;
     let angle = Math.atan2(dy, dx);
 
+    const { vx: targetVx, vy: targetVy } = this.getEnemyVelocity(target);
     for (let iter = 0; iter < 3; iter++) {
       const t = Math.hypot(dx, dy) / speed;
-      const slowMult = target.slowTimer > 0 ? 0.48 : 1.0;
-      const condSpd = this.condition?.speedMult || 1.0;
-      const leadX =
-        target.state === 'march'
-          ? Math.max(CASTLE_X + 18, target.x - target.speed * slowMult * condSpd * t)
-          : target.x;
-      const leadY =
-        target.state === 'climb'
-          ? Math.max(CASTLE_TOP_Y + 10, baseAimY - (target.spec.climbSpeed || 42) * slowMult * t)
-          : baseAimY;
+      const leadX = targetVx !== 0 ? Math.max(CASTLE_X + 18, target.x + targetVx * t) : target.x;
+      const leadY = targetVy !== 0 ? Math.max(CASTLE_TOP_Y + 10, baseAimY + targetVy * t) : baseAimY;
       dx = Math.max(20, leadX - originX);
       dy = leadY - originY;
       const a = (GRAVITY * dx * dx) / (2 * speed * speed);
@@ -1071,7 +1128,7 @@ export class Game {
 
     this.ballistaTimer -= dt * this.getDefenderHaste();
     if (this.ballistaTimer <= 0) {
-      this.ballistaTimer = Math.max(2.6, 6.4 - lvl * 0.45);
+      this.ballistaTimer = getBallistaCooldown(lvl);
       const vet = this.getVeteranMultiplier();
       this.projectiles.push(
         new Projectile({
@@ -1079,10 +1136,10 @@ export class Game {
           y: originY + Math.sin(this.ballistaAngle) * 18,
           vx: Math.cos(this.ballistaAngle) * speed,
           vy: Math.sin(this.ballistaAngle) * speed,
-          damage: Math.round(95 * Math.pow(1.25, lvl - 1) * vet),
+          damage: Math.round(getBallistaBaseDmg(lvl) * vet),
           owner: 'tower',
           kind: 'ballistaBolt',
-          pierce: Math.min(8, 2 + Math.floor(lvl / 2)),
+          pierce: getBallistaPierce(lvl),
           radius: 9,
         })
       );
@@ -1102,7 +1159,7 @@ export class Game {
 
     this.mortarTimer -= dt * this.getDefenderHaste();
     if (this.mortarTimer <= 0) {
-      this.mortarTimer = Math.max(3.4, 7.6 - lvl * 0.55);
+      this.mortarTimer = getMortarCooldown(lvl);
       // Target the densest enemy cluster (prioritizing active AI Focus Fire doctrine when on ground)
       const focusPool = this.getFocusCandidates(liveEnemies);
       const candidates = focusPool.length > 0 ? focusPool : liveEnemies;
@@ -1121,7 +1178,7 @@ export class Game {
 
       const startX = CASTLE_X - 88;
       const startY = CASTLE_TOP_Y - 10;
-      const leadX = bestTarget.state === 'march' ? bestTarget.speed * 0.55 : 0;
+      const leadX = bestTarget.state === 'march' ? this.getEnemyMoveSpeed(bestTarget) * 0.55 : 0;
       const tx = Math.max(CASTLE_X + 60, bestTarget.x - leadX);
       const t = 1.15;
       const vx = (tx - startX) / t;
@@ -1134,7 +1191,7 @@ export class Game {
           y: startY,
           vx,
           vy,
-          damage: Math.round(95 * Math.pow(1.25, lvl - 1) * vet * this.getBrazierFireMult()),
+          damage: Math.round(getMortarBaseDmg(lvl) * vet * this.getBrazierFireMult()),
           owner: 'tower',
           kind: 'fireBomb',
           radius: 10,
@@ -1167,8 +1224,8 @@ export class Game {
         return b.hp - a.hp;
       });
 
-      const beamCount = Math.min(3, lvl);
-      const dps = 110 * Math.pow(1.3, lvl - 1) * this.getVeteranMultiplier();
+      const beamCount = getSunfireBeamCount(lvl);
+      const dps = getSunfireBaseDps(lvl) * this.getVeteranMultiplier();
 
       for (let i = 0; i < Math.min(beamCount, live.length); i++) {
         const target = live[i];
@@ -1187,7 +1244,7 @@ export class Game {
 
   triggerCataclysm() {
     const vet = this.getVeteranMultiplier();
-    const abilityScale = Math.pow(1.25, this.upgrades.abilities) * this.getBrazierFireMult();
+    const abilityScale = getAbilityPowerMult(this.upgrades.abilities) * this.getBrazierFireMult();
     const tierScale = Math.pow(1.12, Math.max(0, this.tier - 10));
     const totalScale = vet * abilityScale * tierScale;
     sound.playExplosion(true);
@@ -1231,15 +1288,15 @@ export class Game {
 
     this.bellTimer -= dt * this.getDefenderHaste();
     if (this.bellTimer <= 0) {
-      this.bellTimer = Math.max(3.6, 7.2 - lvl * 0.45);
+      this.bellTimer = getBelltowerCooldown(lvl);
       this.bellSwing = 1.0;
       const bellX = 132;
       const bellY = CASTLE_TOP_Y - 125;
       this.bellWaves.push({ x: bellX, y: bellY, radius: 24, maxRadius: 980, life: 0.75, maxLife: 0.75 });
       sound.playWaveHorn();
 
-      const baseDmg = 45 * Math.pow(1.24, lvl - 1) * this.getVeteranMultiplier();
-      const slowDur = Math.min(4.0, 1.8 + lvl * 0.28);
+      const baseDmg = getBelltowerBaseDmg(lvl) * this.getVeteranMultiplier();
+      const slowDur = getBelltowerSlowDuration(lvl);
 
       for (const e of live) {
         // Strips War Drum & Warlord rally buffs across the entire battlefield!
@@ -1255,9 +1312,7 @@ export class Game {
   }
 
   getMoatWidth() {
-    const lvl = this.upgrades.moat || 0;
-    if (lvl <= 0) return 0;
-    return Math.min(340, 100 + lvl * 24);
+    return getMoatWidth(this.upgrades.moat || 0);
   }
 
   getMoatRight() {
@@ -1272,12 +1327,10 @@ export class Game {
     if (this.moatTick < 0.35) return;
     this.moatTick -= 0.35;
 
-    const dps = 12 * Math.pow(1.28, lvl - 1) * this.getVeteranMultiplier();
+    const dps = getMoatBaseDps(lvl) * this.getVeteranMultiplier();
     const moatRight = this.getMoatRight();
     for (const e of this.enemies) {
-      if (e.state === 'dead' || e.state === 'grabbed' || e.state === 'flung' || e.state === 'climb' || e.state === 'glide') {
-        continue;
-      }
+      if (!this.isGroundedEnemy(e)) continue;
       if (e.x >= CASTLE_X && e.x <= moatRight) {
         const killed = e.takeDamage(Math.round(dps * 0.35));
         if (killed) this.onEnemyKilled(e, false);
@@ -1293,7 +1346,7 @@ export class Game {
       if (pool.tickPhase >= 0.35) {
         pool.tickPhase -= 0.35;
         for (const e of this.enemies) {
-          if (e.state === 'dead' || e.state === 'grabbed' || e.state === 'flung' || e.state === 'climb' || e.state === 'glide') continue;
+          if (!this.isGroundedEnemy(e)) continue;
           if (e.x >= pool.x && e.x <= pool.x + pool.width) {
             e.burnTimer = Math.max(e.burnTimer, 1.0);
             e.burnDps = Math.max(e.burnDps, pool.dps * 0.25);
@@ -1339,9 +1392,7 @@ export class Game {
       let target = null;
       let bestDist = Infinity;
       for (const e of this.enemies) {
-        if (e.state === 'dead' || e.state === 'grabbed' || e.state === 'flung' || e.state === 'climb' || e.state === 'glide') {
-          continue;
-        }
+        if (!this.isGroundedEnemy(e)) continue;
         if (e.x > detectLimitX) continue;
         const d = Math.abs(e.x - p.x);
         if (d < bestDist) {
@@ -1360,9 +1411,7 @@ export class Game {
             this.spawnSparks(p.x + 28, p.y - 34, '#e9b23b', 9);
             this.triggerShake(4, 0.12);
             for (const e of this.enemies) {
-              if (e.state === 'dead' || e.state === 'grabbed' || e.state === 'flung' || e.state === 'climb' || e.state === 'glide') {
-                continue;
-              }
+              if (!this.isGroundedEnemy(e)) continue;
               if (e.x >= p.x - 12 && e.x <= p.x + 76) {
                 e.slowTimer = Math.max(e.slowTimer, 1.3);
                 const killed = e.takeDamage(p.damage, { knockbackX: 34, knockbackY: e.canBeGrabbed ? -170 : 0 });
@@ -1501,17 +1550,8 @@ export class Game {
         }
       }
 
-      const moatSlow =
-        this.upgrades.moat > 0 &&
-        e.state === 'march' &&
-        e.x >= CASTLE_X &&
-        e.x <= this.getMoatRight()
-          ? 1 - Math.min(0.7, 0.28 + this.upgrades.moat * 0.12)
-          : 1.0;
-      const slowMult = Math.min(e.slowTimer > 0 ? 0.48 : 1.0, moatSlow);
-      const rallyMult = e.ralliedTimer > 0 ? 1.28 : 1.0;
-      const condSpeed = this.condition.speedMult || 1.0;
-      const moveSpeed = e.speed * slowMult * rallyMult * condSpeed;
+      const slowMult = this.getEnemySlowMult(e);
+      const moveSpeed = this.getEnemyMoveSpeed(e);
 
       // Sky Raider gliding in from upper sky, then dropping onto mid-field or battlements!
       if (e.state === 'glide') {
@@ -1695,7 +1735,7 @@ export class Game {
     const r = drummer.spec.auraRadius || 210;
     const bellLvl = this.upgrades.belltower || 0;
     // Dread Belltower suppresses War Drum healing (40% at Rank 1 up to 95%) & strips rally haste at Rank 1+
-    const healSuppress = bellLvl > 0 ? Math.min(0.95, 0.25 + bellLvl * 0.15) : 0;
+    const healSuppress = getBelltowerHealCutPct(bellLvl) / 100;
     const healFrac = 0.12 * (1 - healSuppress);
     this.spawnSparks(drummer.x, drummer.y - 34, bellLvl > 0 ? '#274f7d' : '#7a2570', 10);
 
@@ -1837,24 +1877,19 @@ export class Game {
     const segMaxY = y1 > y2 ? y1 : y2;
 
     const isArrow = p.kind === 'arrow' || p.kind === 'fireArrow';
-    const hasLiveTarget =
-      isArrow &&
-      p.targetEnemyId != null &&
-      this.enemies.some((en) => en.id === p.targetEnemyId && en.state !== 'dead' && en.x <= WORLD_W - 8);
+    let targets = this.enemies;
+    if (isArrow && p.targetEnemyId != null) {
+      // Let aimed or AI-focused arrows fly past front blockers to reach their intended single target
+      const targeted = this.enemies.find((en) => en.id === p.targetEnemyId && en.state !== 'dead' && en.x <= WORLD_W - 8);
+      if (targeted) targets = [targeted];
+    }
 
-    for (const e of this.enemies) {
+    for (const e of targets) {
       if (e.state === 'dead' || p.hitIds.has(e.id)) continue;
       // Prevent spawn-camping invisible enemies before they enter the battlefield
       if (e.x > WORLD_W - 8) continue;
-      // Let aimed or AI-focused arrows fly past front blockers to reach their intended single target
-      if (hasLiveTarget && e.id !== p.targetEnemyId) continue;
 
-      const bw = e.spec.width || 24 * e.spec.scale;
-      const bh = e.spec.height;
-      const bLeft = e.x - bw * 0.5;
-      const bRight = e.x + bw * 0.5;
-      const bTop = e.y - bh;
-      const bBottom = e.y;
+      const { left: bLeft, right: bRight, top: bTop, bottom: bBottom } = e.getBodyBounds();
 
       if (p.kind === 'boulder' || p.kind === 'fireBomb') {
         // Pass through airborne Sky Raiders / flung enemies so heavy ordnance always detonates on the ground horde
@@ -1888,13 +1923,10 @@ export class Game {
       let isHeadshot = false;
       let hit = false;
 
-      if (e.spec.headRadius > 0) {
-        const headR = e.spec.headRadius + 3;
-        const headY = e.y - bh + e.spec.headRadius;
-        if (this._segDistSqToPoint(x1, y1, x2, y2, e.x, headY) <= headR * headR) {
-          isHeadshot = true;
-          hit = true;
-        }
+      const head = e.getHeadPos();
+      if (head && this._segDistSqToPoint(x1, y1, x2, y2, head.x, head.y) <= head.r * head.r) {
+        isHeadshot = true;
+        hit = true;
       }
       if (!hit) {
         // Check segment bounding box overlap + midpoint/endpoint inside body bounds
@@ -1932,11 +1964,10 @@ export class Game {
         this.addCombo();
       }
 
-      const isSiegeOrBoss = e.type === 'ram' || e.type === 'catapult' || e.type === 'warlord' || e.type === 'juggernaut';
       const siegeMult =
-        p.kind === 'ballistaBolt' && isSiegeOrBoss
+        p.kind === 'ballistaBolt' && e.spec.isHeavy
           ? 1.5
-          : p.kind === 'fireArrow' && isSiegeOrBoss
+          : p.kind === 'fireArrow' && e.spec.isHeavy
             ? 1.2
             : 1.0;
 
@@ -1992,7 +2023,7 @@ export class Game {
 
   explodePlayerBoulder(x, y, damage, isFireBomb = false) {
     const radius = isFireBomb
-      ? Math.min(165, 85 + this.upgrades.mortar * 12)
+      ? getMortarRadius(this.upgrades.mortar)
       : Math.min(220, ABILITY_BASE.catapult.radius + this.upgrades.abilities * 12);
     sound.playExplosion(!isFireBomb);
     this.triggerShake(isFireBomb ? 6 : 14, isFireBomb ? 0.2 : 0.38);
@@ -2016,8 +2047,7 @@ export class Game {
           }
           e.slowTimer = Math.max(e.slowTimer, 3.5);
         }
-        const isHeavy = e.type === 'ram' || e.type === 'catapult' || e.type === 'warlord' || e.type === 'juggernaut';
-        const heavyBonus = !isFireBomb && isHeavy ? 2.5 : 1.0;
+        const heavyBonus = !isFireBomb && e.spec.isHeavy ? 2.5 : 1.0;
         const splashMult = !e.armorBroken && e.spec.splashResist ? 1 - e.spec.splashResist : 1.0;
         const killed = e.takeDamage(Math.max(1, Math.round(damage * falloff * heavyBonus * splashMult)), {
           knockbackX: isFireBomb ? 28 : 80,
@@ -2043,9 +2073,9 @@ export class Game {
   onEnemyKilled(e, isHeadshot, customTag = null) {
     this.kills++;
     const mult = this.getComboMultiplier();
-    const sharpComboBonus = mult > 1 ? 1 + (this.upgrades.sharpshooter || 0) * 0.08 : 1.0;
+    const sharpComboBonus = mult > 1 ? 1 + getComboBountyBonus(this.upgrades.sharpshooter || 0) : 1.0;
     const condReward = this.condition.rewardMult || 1.0;
-    const treasuryMult = Math.pow(1.14, this.upgrades.treasury || 0);
+    const treasuryMult = getTreasuryGoldMult(this.upgrades.treasury || 0);
     const goldGain = Math.round(
       e.gold * (isHeadshot ? 1.15 : 1.0) * (1 + (mult - 1) * 0.2) * sharpComboBonus * condReward * treasuryMult
     );
@@ -2064,19 +2094,14 @@ export class Game {
     const reduced = Math.max(1, Math.round(amount * this.getAegisDamageMult()));
     this.castleHp = Math.max(0, this.castleHp - reduced);
     this.wallHitFlash = 1.0;
-    this.wallDamageCooldown = 0.5 + 2.5 * Math.pow(0.86, this.upgrades.masons || 0);
+    this.wallDamageCooldown = getMasonsRepairDelay(this.upgrades.masons || 0);
     sound.playWallHit(heavy);
     this.triggerShake(heavy ? 10 : 4, heavy ? 0.3 : 0.14);
 
     // Iron Gate Spikes & Aegis Citadel Ward retaliate only against direct melee/wall attackers
-    const spikeDmg =
-      this.upgrades.gateSpikes > 0
-        ? Math.round(32 * Math.pow(1.28, this.upgrades.gateSpikes - 1) * this.getVeteranMultiplier())
-        : 0;
-    const aegisDmg =
-      this.upgrades.aegis > 0
-        ? Math.round(55 * Math.pow(1.28, this.upgrades.aegis - 1) * this.getVeteranMultiplier())
-        : 0;
+    const vet = this.getVeteranMultiplier();
+    const spikeDmg = Math.round(getGateSpikesBaseDmg(this.upgrades.gateSpikes || 0) * vet);
+    const aegisDmg = Math.round(getAegisShockBaseDmg(this.upgrades.aegis || 0) * vet);
     const totalRetaliation = spikeDmg + aegisDmg;
     if (totalRetaliation > 0 && attacker && attacker.state !== 'dead') {
       this.spawnSparks(attacker.x, attacker.y - 30, aegisDmg > 0 ? '#e9b23b' : '#4a433a', 4);
@@ -2094,6 +2119,50 @@ export class Game {
   }
 
   // --- Player Input Handlers ---
+  startBowDraw(worldPos = this.pointerWorld) {
+    if (this.phase !== 'playing' || this.paused || this.grabbedEnemy) return false;
+    this.targetingAbility = null;
+    this.isDrawingBow = true;
+    this.bowPower = BOW_BASE_POWER;
+    this.overdrawTimer = 0;
+    this.updateBowAim(worldPos);
+    return true;
+  }
+
+  releaseBowDraw() {
+    if (this.phase === 'playing' && !this.paused && this.isDrawingBow) {
+      this.firePlayerBow();
+    }
+    this.isDrawingBow = false;
+    this.bowPower = BOW_BASE_POWER;
+  }
+
+  cancelActiveInputs() {
+    this.isDrawingBow = false;
+    this.bowPower = BOW_BASE_POWER;
+    this.overdrawTimer = 0;
+    if (this.grabbedEnemy) {
+      if (this.grabbedEnemy.state !== 'dead') {
+        this.grabbedEnemy.state = 'flung';
+        this.grabbedEnemy.vx = 0;
+        this.grabbedEnemy.vy = 0;
+      }
+      this.grabbedEnemy = null;
+      this.grabSamples = [];
+    }
+  }
+
+  toggleGrabMode() {
+    this.activeTool = this.activeTool === 'grab' ? 'bow' : 'grab';
+    this.callbacks.onHudUpdate(this);
+  }
+
+  togglePause() {
+    if (this.phase !== 'playing') return;
+    this.paused = !this.paused;
+    this.callbacks.onHudUpdate(this);
+  }
+
   onPointerDown(worldPos, button = 0) {
     if (this.phase !== 'playing' || this.paused) return;
     this.pointerWorld = worldPos;
@@ -2122,9 +2191,7 @@ export class Game {
 
     // Otherwise draw the Longbow
     if (button === 0) {
-      this.isDrawingBow = true;
-      this.bowPower = 0.36;
-      this.updateBowAim(worldPos);
+      this.startBowDraw(worldPos);
     }
   }
 
@@ -2181,9 +2248,7 @@ export class Game {
     }
 
     if (this.isDrawingBow && (button === null || button === 0)) {
-      this.firePlayerBow();
-      this.isDrawingBow = false;
-      this.bowPower = 0.35;
+      this.releaseBowDraw();
     }
   }
 
@@ -2222,12 +2287,12 @@ export class Game {
     const origin = this.getBowOrigin();
     const { vx, vy } = this.getBowLaunchVelocity();
     const isOverdraw = this.isOverdrawSweetSpot();
-    const isFire = isOverdraw || (this.bowPower >= 0.85 && this.upgrades.bowPower >= 4);
+    const isFire = isOverdraw || (this.bowPower >= 0.85 && hasBowFireArrows(this.upgrades.bowPower));
     const powerMult = (0.65 + this.bowPower * 0.65) * (isOverdraw ? 1.35 : 1.0);
-    const baseDmg = 30 * Math.pow(1.22, this.upgrades.bowPower) * this.getVeteranMultiplier() * (isFire ? this.getBrazierFireMult() : 1.0);
+    const baseDmg = 30 * getBowDamageMult(this.upgrades.bowPower) * this.getVeteranMultiplier() * (isFire ? this.getBrazierFireMult() : 1.0);
     const dmg = Math.round(baseDmg * powerMult);
     const pierce = 0;
-    const shots = this.upgrades.bowPower >= 7 ? 4 : this.upgrades.bowPower >= 6 ? 3 : this.upgrades.bowPower >= 5 ? 2 : 1;
+    const shots = getBowShotCount(this.upgrades.bowPower);
     const isExplosive = isOverdraw || this.upgrades.bowPower >= 7;
 
     if (isOverdraw) {
@@ -2310,7 +2375,7 @@ export class Game {
 
     if (key === 'gateslam') {
       const cfg = ABILITY_BASE.gateslam;
-      const dmgScale = Math.pow(1.25, this.upgrades.abilities) * this.getVeteranMultiplier();
+      const dmgScale = getAbilityPowerMult(this.upgrades.abilities) * this.getVeteranMultiplier();
       const range = cfg.range + Math.min(80, this.upgrades.abilities * 14);
       const baseDmg = Math.round(cfg.damage * dmgScale);
 
@@ -2362,8 +2427,8 @@ export class Game {
 
     if (key === 'tar') {
       const cfg = ABILITY_BASE.tar;
-      const dmgScale = Math.pow(1.25, this.upgrades.abilities) * this.getVeteranMultiplier() * this.getBrazierFireMult();
-      const brazierDuration = Math.min(12, (this.upgrades.brazier || 0) * 2.5);
+      const dmgScale = getAbilityPowerMult(this.upgrades.abilities) * this.getVeteranMultiplier() * this.getBrazierFireMult();
+      const brazierDuration = getBrazierTarDurationBonus(this.upgrades.brazier || 0);
       const dur = cfg.duration + this.upgrades.abilities * 1.0 + brazierDuration;
       const dps = cfg.dps * dmgScale;
       if (this.tarPools.length >= 2) {
@@ -2390,7 +2455,7 @@ export class Game {
 
   executeTargetedAbility(key, targetX) {
     const tx = Math.max(CASTLE_X + 45, Math.min(WORLD_W - 25, targetX));
-    const dmgScale = Math.pow(1.25, this.upgrades.abilities) * this.getVeteranMultiplier();
+    const dmgScale = getAbilityPowerMult(this.upgrades.abilities) * this.getVeteranMultiplier();
 
     if (key === 'volley') {
       const cfg = ABILITY_BASE.volley;
@@ -2418,7 +2483,7 @@ export class Game {
       const startX = CASTLE_X - 40;
       const startY = CASTLE_TOP_Y - 30;
       // Scale up to a 4-boulder barrage as Siege Craft ranks up!
-      const boulders = Math.min(4, 1 + Math.floor(this.upgrades.abilities / 4));
+      const boulders = getCatapultBoulderCount(this.upgrades.abilities);
       for (let i = 0; i < boulders; i++) {
         const offset = boulders === 1 ? 0 : (i - (boulders - 1) * 0.5) * 62;
         const bx = Math.max(CASTLE_X + 45, Math.min(WORLD_W - 25, tx + offset));
@@ -2493,52 +2558,35 @@ export class Game {
 
   saveRun() {
     if (this.phase !== 'playing') return;
-    try {
-      const payload = {
-        difficulty: this.difficulty,
-        tier: this.tier,
-        elapsed: this.elapsed,
-        castleHp: Math.ceil(this.castleHp),
-        gold: this.gold,
-        unlimitedGold: this.unlimitedGold,
-        focusTarget: this.focusTarget,
-        gameSpeed: this.gameSpeed,
-        score: this.score,
-        kills: this.kills,
-        headshots: this.headshots,
-        flings: this.flings,
-        arrowsFired: this.arrowsFired,
-        arrowsHit: this.arrowsHit,
-        upgrades: this.upgrades,
-        pikemenAlive: this.pikemen.map((p) => p.alive),
-        pikemenIsChamp: this.pikemen.map((p) => Boolean(p.isChampion)),
-        archerAlive: this.towerArchers.map((a) => a.alive),
-        savedAt: Date.now(),
-      };
-      localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
-    } catch {
-      // Ignore storage quota / private mode issues
-    }
+    saveRunData({
+      difficulty: this.difficulty,
+      tier: this.tier,
+      elapsed: this.elapsed,
+      castleHp: Math.ceil(this.castleHp),
+      gold: this.gold,
+      unlimitedGold: this.unlimitedGold,
+      focusTarget: this.focusTarget,
+      gameSpeed: this.gameSpeed,
+      score: this.score,
+      kills: this.kills,
+      headshots: this.headshots,
+      flings: this.flings,
+      arrowsFired: this.arrowsFired,
+      arrowsHit: this.arrowsHit,
+      upgrades: this.upgrades,
+      pikemenAlive: this.pikemen.map((p) => p.alive),
+      pikemenIsChamp: this.pikemen.map((p) => Boolean(p.isChampion)),
+      archerAlive: this.towerArchers.map((a) => a.alive),
+      savedAt: Date.now(),
+    });
   }
 
   loadSavedRun() {
-    try {
-      const raw = localStorage.getItem(SAVE_KEY);
-      if (!raw) return null;
-      const data = JSON.parse(raw);
-      if (!data || (typeof data.tier !== 'number' && typeof data.wave !== 'number') || !data.upgrades) return null;
-      return data;
-    } catch {
-      return null;
-    }
+    return loadSavedRunData();
   }
 
   clearSavedRun() {
-    try {
-      localStorage.removeItem(SAVE_KEY);
-    } catch {
-      // Ignore
-    }
+    clearSavedRunData();
   }
 
   resumeSavedRun() {
@@ -2587,12 +2635,12 @@ export class Game {
 
     if (Array.isArray(data.archerAlive)) {
       for (const flag of data.archerAlive.slice(0, 12)) {
-        this.towerArchers.push({ alive: Boolean(flag), hp: flag ? 100 : 0, maxHp: 100, hitFlash: 0 });
+        this.towerArchers.push({ alive: Boolean(flag), hp: flag ? 100 : 0, maxHp: 100, hitFlash: 0, fireTimer: 0.3 + Math.random() * 1.1 });
       }
     } else {
       const archCount = Math.min(12, this.upgrades.towerArchers || 0);
       for (let i = 0; i < archCount; i++) {
-        this.towerArchers.push({ alive: true, hp: 100, maxHp: 100, hitFlash: 0 });
+        this.towerArchers.push({ alive: true, hp: 100, maxHp: 100, hitFlash: 0, fireTimer: 0.3 + Math.random() * 1.1 });
       }
     }
     this.syncTowerArchers();
@@ -2614,31 +2662,10 @@ export class Game {
 
   saveRecord() {
     if (this.unlimitedGold) return;
-    try {
-      const prev = this.loadRecord();
-      const next = {
-        bestScore: Math.max(prev.bestScore, this.score),
-        bestTier: Math.max(prev.bestTier, this.tier),
-        bestTime: Math.max(prev.bestTime, Math.floor(this.elapsed)),
-      };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore storage quota / private mode issues
-    }
+    saveRecordData({ score: this.score, tier: this.tier, elapsed: this.elapsed });
   }
 
   loadRecord() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return { bestScore: 0, bestTier: 0, bestTime: 0 };
-      const parsed = JSON.parse(raw);
-      return {
-        bestScore: parsed.bestScore || 0,
-        bestTier: parsed.bestTier || parsed.bestWave || 0,
-        bestTime: parsed.bestTime || 0,
-      };
-    } catch {
-      return { bestScore: 0, bestTier: 0, bestTime: 0 };
-    }
+    return loadRecordData();
   }
 }

@@ -25,3 +25,8 @@
 ## Icon and emoji rule
 - Do not use emoji characters (e.g., ⚡, ✕, 🔗, 🔥, 𝕏, 👍) anywhere in UI components, toast notifications, dialogs, buttons, or labels.
 - Always use accessible inline SVG icons with `aria-hidden="true"` and appropriate sizing.
+
+## Git Worktrees & Parallel Development
+- Always perform edits, builds, tests, and branch work in a dedicated `git worktree` (e.g., `../defend-wt-<slug>-<id>`) rather than modifying the primary working tree directly, so multiple agents can work in parallel without colliding.
+- Use distinct dev server ports per worktree and clean up worktrees once merged or no longer needed.
+- Once a task is complete and all verification gates (syntax checks, tests, or other applicable checks) pass, proactively rebase onto `main`, merge cleanly into `main` (provided the primary working tree is clean), run a smoke check on `main`, push `main` to `origin`, and remove the worktree and merged branch.

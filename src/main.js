@@ -606,7 +606,7 @@ function showEndDialog(_victory, g) {
   const statItems = [
     ['FINAL SCORE', g.score.toLocaleString()],
     ['TIER / TIME', `Tier ${g.tier} · ${formatTime(g.elapsed)}`],
-    ['INVADERS SLAIN', String(g.kills)],
+    ['INVADERS SLAIN', g.flings > 0 ? `${g.kills} (${g.flings} flung)` : String(g.kills)],
     ['HEADSHOTS / ACCURACY', `${g.headshots} (${accuracy}%)`],
   ];
   const statBoxes = statItems.map(([label, val]) => {

@@ -318,7 +318,7 @@ button:focus-visible {
   border-color: rgba(34, 29, 24, 0.42);
 }
 
-.icon-btn[aria-pressed="false"] {
+#btn-shake[aria-pressed="false"] {
   opacity: 0.58;
   text-decoration: line-through;
 }
@@ -387,12 +387,12 @@ button:focus-visible {
   cursor: crosshair;
 }
 
-#game-canvas.reticle-active {
-  cursor: none;
-}
-
 #game-canvas.tool-grab {
   cursor: grab;
+}
+
+#game-canvas.reticle-active {
+  cursor: none;
 }
 
 #game-canvas.grabbing {

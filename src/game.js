@@ -1206,7 +1206,8 @@ export class Game {
         const tx = target.x;
         const ty = target.y - target.spec.height * 0.55;
         this.sunfireBeams.push({ x: tx, y: ty, life: 0.26 });
-        target.burnTimer = 2.0;
+        target.burnTimer = Math.max(target.burnTimer, 2.0);
+        target.burnDps = Math.max(target.burnDps, dps * 0.12);
         if (target.shieldHp > 0) target.shieldHp = Math.max(0, target.shieldHp - 25);
         const killed = target.takeDamage(Math.round(dps * 0.25));
         this.spawnSparks(tx, ty, '#e9b23b', 3);
@@ -1512,7 +1513,8 @@ export class Game {
             for (const other of this.enemies) {
               if (other === e || other.state === 'dead') continue;
               if (Math.abs(other.x - e.x) < 48 && Math.abs(other.y - GROUND_Y) < 35) {
-                const splashKill = other.takeDamage(Math.round(fallDmg * 0.35), { knockbackX: 25 });
+                const splashMult = !other.armorBroken && other.spec.splashResist ? 1 - other.spec.splashResist : 1.0;
+                const splashKill = other.takeDamage(Math.max(1, Math.round(fallDmg * 0.35 * splashMult)), { knockbackX: 25 });
                 if (splashKill) this.onEnemyKilled(other, false);
               }
             }
@@ -1766,7 +1768,8 @@ export class Game {
       for (const other of this.enemies) {
         if (other === sapper || other.state === 'dead') continue;
         if (Math.hypot(other.x - sapper.x, other.y - sapper.y) <= radius) {
-          const blastDmg = Math.max(baseDmg, Math.round(other.maxHp * 0.35));
+          const splashMult = !other.armorBroken && other.spec.splashResist ? 1 - other.spec.splashResist : 1.0;
+          const blastDmg = Math.max(1, Math.round(Math.max(baseDmg, Math.round(other.maxHp * 0.35)) * splashMult));
           const killed = other.takeDamage(blastDmg, { knockbackX: 45, knockbackY: -240 });
           if (killed) {
             chainKills++;
@@ -2034,7 +2037,8 @@ export class Game {
         const falloff = 1 - (dist / radius) * 0.35;
         if (e.shieldHp > 0) e.shieldHp = 0; // Shatters shields!
         if (isFireBomb) {
-          e.burnTimer = 3.0;
+          e.burnTimer = Math.max(e.burnTimer, 3.0);
+          e.burnDps = Math.max(e.burnDps, damage * 0.14);
         } else {
           // Catapult boulders permanently shatter enemy armor & stun/slow for 3.5s!
           if (!e.armorBroken && (e.spec.arrowResist || e.spec.splashResist)) {
@@ -2045,7 +2049,8 @@ export class Game {
         }
         const isHeavy = e.type === 'ram' || e.type === 'catapult' || e.type === 'warlord' || e.type === 'juggernaut';
         const heavyBonus = !isFireBomb && isHeavy ? 2.5 : 1.0;
-        const killed = e.takeDamage(Math.round(damage * falloff * heavyBonus), {
+        const splashMult = !e.armorBroken && e.spec.splashResist ? 1 - e.spec.splashResist : 1.0;
+        const killed = e.takeDamage(Math.max(1, Math.round(damage * falloff * heavyBonus * splashMult)), {
           knockbackX: isFireBomb ? 28 : 80,
           knockbackY: isFireBomb ? -140 : -310,
         });
@@ -2248,7 +2253,7 @@ export class Game {
     const origin = this.getBowOrigin();
     const { vx, vy } = this.getBowLaunchVelocity();
     const isOverdraw = this.isOverdrawSweetSpot();
-    const isFire = isOverdraw || (this.bowPower >= 0.85 && this.upgrades.bowPower >= 4) || (this.bowPower >= 0.92 && this.upgrades.bowPower >= 2);
+    const isFire = isOverdraw || (this.bowPower >= 0.85 && this.upgrades.bowPower >= 4);
     const powerMult = (0.65 + this.bowPower * 0.65) * (isOverdraw ? 1.35 : 1.0);
     const baseDmg = 30 * Math.pow(1.22, this.upgrades.bowPower) * this.getVeteranMultiplier() * (isFire ? this.getBrazierFireMult() : 1.0);
     const dmg = Math.round(baseDmg * powerMult);

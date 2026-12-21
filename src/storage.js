@@ -1,5 +1,25 @@
 const RECORD_KEY = 'stick_bastion_records_v1';
 const SAVE_KEY = 'stick_bastion_save_v1';
+const QUICK_BUY_KEY = 'stick_bastion_quickbuy_v1';
+
+export function loadQuickBuyData() {
+  try {
+    const raw = localStorage.getItem(QUICK_BUY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveQuickBuyData(items) {
+  try {
+    localStorage.setItem(QUICK_BUY_KEY, JSON.stringify(items));
+  } catch {
+    // Ignore storage quota / private mode issues
+  }
+}
 
 export function saveRunData(payload) {
   try {

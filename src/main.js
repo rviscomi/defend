@@ -2,7 +2,18 @@ import { ABILITY_BASE, formatCompact } from './constants.js';
 import { sound } from './audio.js';
 import { createUpgradeArt } from './cardArt.js';
 import { Game } from './game.js';
+import {
+  executeQuickBuy,
+  getQuickBuyMeta,
+  getQuickBuyPickerGroups,
+  getQuickBuyState,
+  MAX_QUICK_BUY_SLOTS,
+  QUICK_BUY_HOTKEYS,
+  sanitizeQuickBuyIds,
+  toggleQuickBuyId,
+} from './quickbuy.js';
 import { Renderer } from './renderer.js';
+import { loadQuickBuyData, saveQuickBuyData } from './storage.js';
 import { UPGRADE_DEFS } from './upgrades.js';
 
 // DOM Elements
@@ -70,6 +81,22 @@ const armoryDialog = document.getElementById('armory-dialog');
 const armoryGold = document.getElementById('armory-gold');
 const armoryWaveSummary = document.getElementById('armory-wave-summary');
 const upgradeGrid = document.getElementById('upgrade-grid');
+const armoryQbTray = document.getElementById('armory-qb-tray');
+const armoryQbCount = document.getElementById('armory-qb-count');
+const armoryQbSlots = document.getElementById('armory-qb-slots');
+const armoryQbStatus = document.getElementById('armory-qb-status');
+
+const quickBuyHud = document.getElementById('quick-buy-hud');
+const quickBuyBar = document.getElementById('quick-buy-bar');
+const quickBuySlotsEl = document.getElementById('quick-buy-slots');
+const btnQbManage = document.getElementById('btn-qb-manage');
+const quickBuyPicker = document.getElementById('quick-buy-picker');
+const qbPickerCount = document.getElementById('qb-picker-count');
+const qbPickerSlots = document.getElementById('qb-picker-slots');
+const qbPickerNotice = document.getElementById('qb-picker-notice');
+const qbPickerList = document.getElementById('qb-picker-list');
+const btnQbClose = document.getElementById('btn-qb-close');
+const uiStatus = document.getElementById('ui-status');
 
 const helpDialog = document.getElementById('help-dialog');
 const endDialog = document.getElementById('end-dialog');
@@ -113,6 +140,105 @@ initShakePref();
 let bannerTimeout = null;
 let pausedByModal = false;
 const hudState = Object.create(null);
+
+const hasNativeFocusgroup = Object.hasOwn(HTMLElement.prototype, 'focusGroup');
+const hasNativePopover = Object.hasOwn(HTMLElement.prototype, 'popover');
+const hasAnchorPositioning =
+  typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('position-area', 'block-end');
+
+let quickBuyIds = sanitizeQuickBuyIds(loadQuickBuyData());
+let quickBuySlotEntries = [];
+let qbNoticeTimer = null;
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function createIconSvg(paths, { className = 'ui-icon', viewBox = '0 0 20 20', strokeWidth = '1.8' } = {}) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', className);
+  svg.setAttribute('viewBox', viewBox);
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', strokeWidth);
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of paths) {
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+function createPinIcon() {
+  return createIconSvg(
+    ['M11.5 3.5 16.5 8.5 12.5 9.5 14 13.5 6.5 6 10.5 7.5Z', 'M10.25 9.75 4 16'],
+    {
+      className: 'ui-icon pin-icon',
+      strokeWidth: '1.7',
+    }
+  );
+}
+
+function createPlusIcon() {
+  return createIconSvg(['M10 4.5v11', 'M4.5 10h11'], { strokeWidth: '2' });
+}
+
+function createSlidersIcon() {
+  return createIconSvg(['M4 6h12', 'M4 10h12', 'M4 14h12', 'M8 4.5v3', 'M13 8.5v3', 'M7 12.5v3'], {
+    strokeWidth: '1.7',
+  });
+}
+
+function createRemoveIcon() {
+  return createIconSvg(['m5.5 5.5 9 9', 'm14.5 5.5-9 9'], { className: 'ui-icon remove-icon', strokeWidth: '2' });
+}
+
+function announceStatus(message) {
+  if (!uiStatus) return;
+  uiStatus.textContent = '';
+  requestAnimationFrame(() => {
+    uiStatus.textContent = message;
+  });
+}
+
+function isQuickBuyPickerOpen() {
+  if (!quickBuyPicker) return false;
+  return hasNativePopover
+    ? quickBuyPicker.matches(':popover-open')
+    : quickBuyPicker.classList.contains(':popover-open');
+}
+
+// TODO(baseline/anchor-positioning): Remove JS getBoundingClientRect() positioning fallback for #quick-buy-picker.
+function positionQuickBuyPickerFallback() {
+  if (hasAnchorPositioning || !quickBuyPicker || !btnQbManage || !isQuickBuyPickerOpen()) return;
+  const triggerRect = btnQbManage.getBoundingClientRect();
+  const pickerRect = quickBuyPicker.getBoundingClientRect();
+  const margin = 8;
+  const fitsBelow = triggerRect.bottom + 6 + pickerRect.height <= window.innerHeight - margin;
+  const top = fitsBelow
+    ? triggerRect.bottom + 6
+    : Math.max(margin, triggerRect.top - pickerRect.height - 6);
+  const left = Math.max(margin, Math.min(triggerRect.left, window.innerWidth - pickerRect.width - margin));
+  quickBuyPicker.style.top = `${Math.round(top)}px`;
+  quickBuyPicker.style.left = `${Math.round(left)}px`;
+}
+
+function closeQuickBuyPicker() {
+  if (!isQuickBuyPickerOpen()) return;
+  if (hasNativePopover) {
+    quickBuyPicker.hidePopover();
+  } else {
+    quickBuyPicker.classList.remove(':popover-open');
+    onQuickBuyPickerToggle(false);
+  }
+}
+
+function openQuickBuyPickerFallback() {
+  if (hasNativePopover || isQuickBuyPickerOpen()) return;
+  quickBuyPicker.classList.add(':popover-open');
+  onQuickBuyPickerToggle(true);
+}
 
 const game = new Game({
   onHudUpdate: syncHud,
@@ -379,12 +505,538 @@ function syncHud(g) {
     btnPause.setAttribute('aria-label', paused ? 'Resume game' : 'Pause game');
     btnPause.setAttribute('aria-pressed', String(paused));
   }
+
+  syncQuickBuyBar(g);
 }
+
+function getQuickBuyToolbarItems() {
+  const items = quickBuySlotEntries.map((entry) => entry.btn);
+  if (btnQbManage) items.push(btnQbManage);
+  return items;
+}
+
+// TODO(baseline/focusgroup): Remove manual roving tabindex sync for #quick-buy-bar.
+function syncQuickBuyToolbarTabIndex(preferredBtn = null) {
+  if (hasNativeFocusgroup) return;
+  const items = getQuickBuyToolbarItems();
+  if (items.length === 0) return;
+  const active = preferredBtn && items.includes(preferredBtn)
+    ? preferredBtn
+    : items.find((b) => b.tabIndex === 0) || items[0];
+  for (const item of items) {
+    item.tabIndex = item === active ? 0 : -1;
+  }
+}
+
+function updateQuickBuyManageButton() {
+  if (!btnQbManage) return;
+  const count = quickBuyIds.length;
+  btnQbManage.classList.toggle('is-empty', count === 0);
+  btnQbManage.setAttribute('aria-expanded', String(isQuickBuyPickerOpen()));
+  if (count === 0) {
+    const label = document.createElement('span');
+    label.className = 'qb-manage-label';
+    label.textContent = 'Quick-Buy';
+    const sr = document.createElement('span');
+    sr.className = 'sr-only';
+    sr.textContent = ' (0 of 3 pinned)';
+    btnQbManage.replaceChildren(createPlusIcon(), label, sr);
+    btnQbManage.removeAttribute('aria-label');
+    btnQbManage.title = 'Add up to 3 Armory quick-buy buttons to the battle screen';
+  } else if (count < MAX_QUICK_BUY_SLOTS) {
+    btnQbManage.replaceChildren(createPlusIcon());
+    btnQbManage.setAttribute('aria-label', `Add Quick-Buy item (${count} of ${MAX_QUICK_BUY_SLOTS} pinned)`);
+    btnQbManage.title = `Add or edit Quick-Buy slots (${count}/${MAX_QUICK_BUY_SLOTS})`;
+  } else {
+    btnQbManage.replaceChildren(createSlidersIcon());
+    btnQbManage.setAttribute('aria-label', `Manage Quick-Buy items (${count} of ${MAX_QUICK_BUY_SLOTS} pinned)`);
+    btnQbManage.title = `Manage Quick-Buy slots (${count}/${MAX_QUICK_BUY_SLOTS})`;
+  }
+}
+
+function rebuildQuickBuyBar() {
+  if (!quickBuySlotsEl) return;
+  const entries = [];
+  const fragment = document.createDocumentFragment();
+
+  for (let i = 0; i < quickBuyIds.length; i++) {
+    const id = quickBuyIds[i];
+    const meta = getQuickBuyMeta(id);
+    if (!meta) continue;
+    const hotkey = QUICK_BUY_HOTKEYS[i];
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'quick-buy-btn';
+    btn.dataset.quickBuyId = id;
+    btn.dataset.slotIndex = String(i);
+    btn.setAttribute('aria-disabled', 'true');
+
+    const hkEl = document.createElement('span');
+    hkEl.className = 'hotkey';
+    hkEl.setAttribute('aria-hidden', 'true');
+    hkEl.textContent = hotkey;
+
+    const body = document.createElement('span');
+    body.className = 'qb-btn-body';
+
+    const top = document.createElement('span');
+    top.className = 'qb-btn-top';
+
+    const nameEl = document.createElement('span');
+    nameEl.className = 'qb-btn-name';
+    nameEl.textContent = meta.shortName;
+
+    const metaEl = document.createElement('span');
+    metaEl.className = 'qb-btn-meta num';
+
+    top.append(nameEl, metaEl);
+
+    const priceEl = document.createElement('span');
+    priceEl.className = 'qb-btn-price num';
+
+    body.append(top, priceEl);
+    btn.append(hkEl, body);
+
+    btn.addEventListener('click', (e) => {
+      if (btn.getAttribute('aria-disabled') === 'true') return;
+      triggerQuickBuySlot(i, btn);
+      if (e.detail > 0) btn.blur();
+    });
+
+    fragment.append(btn);
+    entries.push({ id, btn, metaEl, priceEl, lastKey: '' });
+  }
+
+  quickBuySlotEntries = entries;
+  quickBuySlotsEl.replaceChildren(fragment);
+  quickBuySlotsEl.hidden = entries.length === 0;
+  updateQuickBuyManageButton();
+  syncQuickBuyToolbarTabIndex();
+}
+
+function syncQuickBuyBar(g, force = false) {
+  if (!quickBuyHud) return;
+  const hideQuickBuy = g.phase !== 'playing';
+  if (hudState.hideQuickBuy !== hideQuickBuy) {
+    hudState.hideQuickBuy = hideQuickBuy;
+    quickBuyHud.hidden = hideQuickBuy;
+    if (hideQuickBuy && isQuickBuyPickerOpen()) {
+      closeQuickBuyPicker();
+    }
+  }
+  if (hideQuickBuy) return;
+
+  for (let i = 0; i < quickBuySlotEntries.length; i++) {
+    const entry = quickBuySlotEntries[i];
+    const state = getQuickBuyState(g, entry.id);
+    if (!state) continue;
+
+    const key = `${state.canBuy}|${state.unlocked}|${state.statusBadge}|${state.priceText}|${state.reasonText}|${state.isLegendary}`;
+    if (!force && entry.lastKey === key) continue;
+    entry.lastKey = key;
+
+    const hotkey = QUICK_BUY_HOTKEYS[i];
+    entry.btn.setAttribute('aria-disabled', String(!state.canBuy));
+    entry.btn.classList.toggle('ready', state.canBuy);
+    entry.btn.classList.toggle('locked', !state.unlocked);
+    entry.btn.classList.toggle('legendary', state.isLegendary);
+
+    const showMeta = state.unlocked && !state.isConsumable && Boolean(state.statusBadge);
+    entry.metaEl.hidden = !showMeta;
+    if (showMeta) entry.metaEl.textContent = state.statusBadge;
+
+    entry.priceEl.textContent = state.priceText;
+
+    const detail = state.canBuy ? state.priceText : state.reasonText || state.priceText;
+    entry.btn.title = `${state.name} (${hotkey}) — ${detail}`;
+    entry.btn.setAttribute(
+      'aria-label',
+      `${state.shortName}${showMeta ? ` ${state.statusBadge}` : ''} — ${detail} (Shortcut ${hotkey})`
+    );
+  }
+}
+
+const SELF_ANNOUNCING_UPGRADES = new Set(['healDefenders', 'warhorn', 'aegis', 'cataclysm']);
+
+function triggerQuickBuySlot(slotIdx, btnEl = null) {
+  const id = quickBuyIds[slotIdx];
+  if (!id || game.phase !== 'playing') return false;
+  const before = getQuickBuyState(game, id);
+  if (!before || !before.canBuy) return false;
+
+  const purchased = executeQuickBuy(game, id);
+  if (!purchased) return false;
+
+  const targetBtn = btnEl || quickBuySlotEntries[slotIdx]?.btn;
+  if (targetBtn) {
+    targetBtn.classList.remove('just-bought');
+    void targetBtn.offsetWidth;
+    targetBtn.classList.add('just-bought');
+  }
+
+  if (!game.paused && !SELF_ANNOUNCING_UPGRADES.has(id)) {
+    if (id === 'repair') {
+      game.announceQuickBuy('PATCH WALL!', '#2a6b43');
+    } else if (id === 'hire:towerArchers') {
+      game.announceQuickBuy('+1 ARCHER!', '#274f7d');
+    } else if (id === 'hire:barracks') {
+      game.announceQuickBuy('+1 PIKEMAN!', '#274f7d');
+    } else if (id === 'hire:champion') {
+      game.announceQuickBuy('+1 CHAMPION!', '#a66f14');
+    } else {
+      const nextLvl = game.upgrades[id] || 0;
+      game.announceQuickBuy(`${before.shortName.toUpperCase()} R${nextLvl}!`, '#9c670b');
+    }
+  }
+
+  announceStatus(`Purchased ${before.name}`);
+  syncHud(game);
+  return true;
+}
+
+function showQuickBuyNotice(message, source, pulseEl = null) {
+  clearTimeout(qbNoticeTimer);
+  const targetEl = source === 'armory' ? armoryQbStatus : source === 'picker' ? qbPickerNotice : uiStatus;
+  if (targetEl) {
+    targetEl.textContent = message;
+    if (targetEl === qbPickerNotice || targetEl === armoryQbStatus) {
+      targetEl.classList.toggle('is-warn', message.includes('full'));
+    }
+  }
+  if (pulseEl) {
+    pulseEl.classList.remove('pulse-full');
+    void pulseEl.offsetWidth;
+    pulseEl.classList.add('pulse-full');
+  }
+  if (message && (targetEl === qbPickerNotice || targetEl === armoryQbStatus)) {
+    qbNoticeTimer = setTimeout(() => {
+      targetEl.textContent = '';
+      targetEl.classList.remove('is-warn');
+    }, 3200);
+  }
+}
+
+function setQuickBuyIds(nextIds) {
+  quickBuyIds = sanitizeQuickBuyIds(nextIds);
+  saveQuickBuyData(quickBuyIds);
+  rebuildQuickBuyBar();
+  syncQuickBuyBar(game, true);
+  if (isQuickBuyPickerOpen()) {
+    renderQuickBuyPicker();
+    positionQuickBuyPickerFallback();
+  }
+  if (armoryDialog.open) {
+    renderArmory();
+  }
+}
+
+function handleToggleQuickBuy(id, source = 'picker') {
+  const meta = getQuickBuyMeta(id);
+  const res = toggleQuickBuyId(quickBuyIds, id);
+  if (res.action === 'added') {
+    setQuickBuyIds(res.ids);
+    showQuickBuyNotice(`${meta.name} pinned to slot ${QUICK_BUY_HOTKEYS[res.slotIndex]}.`, source);
+  } else if (res.action === 'removed') {
+    setQuickBuyIds(res.ids);
+    showQuickBuyNotice(`${meta.name} removed from Quick-Buy.`, source);
+  } else if (res.action === 'full') {
+    const pulseEl = source === 'armory' ? armoryQbTray : qbPickerSlots;
+    showQuickBuyNotice(`All ${MAX_QUICK_BUY_SLOTS} Quick-Buy slots are full — remove one first.`, source, pulseEl);
+  }
+}
+
+function renderSlotChips(container, source) {
+  if (!container) return;
+  const hadFocus = container.contains(document.activeElement);
+  const prevBtns = hadFocus ? Array.from(container.querySelectorAll('.qb-slot-remove')) : [];
+  const prevIdx = hadFocus ? prevBtns.indexOf(document.activeElement) : -1;
+
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < MAX_QUICK_BUY_SLOTS; i++) {
+    const id = quickBuyIds[i];
+    const hotkey = QUICK_BUY_HOTKEYS[i];
+    if (id) {
+      const meta = getQuickBuyMeta(id);
+      const chip = document.createElement('div');
+      chip.className = `qb-slot-chip filled${meta?.isLegendary ? ' legendary' : ''}`;
+
+      const hk = document.createElement('span');
+      hk.className = 'hotkey';
+      hk.setAttribute('aria-hidden', 'true');
+      hk.textContent = hotkey;
+
+      const label = document.createElement('span');
+      label.className = 'qb-slot-chip-name';
+      label.textContent = meta ? meta.shortName : id;
+
+      const rm = document.createElement('button');
+      rm.type = 'button';
+      rm.className = 'qb-slot-remove';
+      rm.setAttribute('aria-label', `Remove ${meta ? meta.name : id} from Quick-Buy slot ${hotkey}`);
+      rm.title = `Remove ${meta ? meta.name : id}`;
+      rm.append(createRemoveIcon());
+      rm.addEventListener('click', () => handleToggleQuickBuy(id, source));
+
+      chip.append(hk, label, rm);
+      frag.append(chip);
+    } else {
+      const empty = document.createElement('div');
+      empty.className = 'qb-slot-chip empty';
+
+      const hk = document.createElement('span');
+      hk.className = 'hotkey';
+      hk.setAttribute('aria-hidden', 'true');
+      hk.textContent = hotkey;
+
+      const label = document.createElement('span');
+      label.className = 'qb-slot-chip-empty';
+      label.textContent = 'Empty';
+
+      empty.append(hk, label);
+      frag.append(empty);
+    }
+  }
+  container.replaceChildren(frag);
+
+  if (hadFocus) {
+    const nextBtns = Array.from(container.querySelectorAll('.qb-slot-remove'));
+    if (nextBtns.length > 0) {
+      const target = nextBtns[Math.min(Math.max(0, prevIdx), nextBtns.length - 1)];
+      target.focus({ preventScroll: true });
+    } else if (source === 'picker' && btnQbClose) {
+      btnQbClose.focus({ preventScroll: true });
+    } else if (source === 'armory') {
+      armoryDialog.querySelector('button[command="close"]')?.focus({ preventScroll: true });
+    }
+  }
+}
+
+function renderArmoryQuickBuyTray() {
+  if (armoryQbCount) {
+    armoryQbCount.textContent = `${quickBuyIds.length} / ${MAX_QUICK_BUY_SLOTS}`;
+  }
+  renderSlotChips(armoryQbSlots, 'armory');
+}
+
+function renderQuickBuyPicker() {
+  if (!quickBuyPicker || !qbPickerList) return;
+  const prevScroll = qbPickerList.scrollTop;
+  const activeId = document.activeElement?.dataset?.pickerItemId || null;
+
+  if (qbPickerCount) {
+    qbPickerCount.textContent = `${quickBuyIds.length} / ${MAX_QUICK_BUY_SLOTS}`;
+  }
+  renderSlotChips(qbPickerSlots, 'picker');
+
+  const isFull = quickBuyIds.length >= MAX_QUICK_BUY_SLOTS;
+  const frag = document.createDocumentFragment();
+  const groups = getQuickBuyPickerGroups(game);
+
+  for (const group of groups) {
+    const section = document.createElement('div');
+    section.className = 'qb-picker-group';
+
+    const heading = document.createElement('div');
+    heading.className = 'qb-picker-group-label';
+    heading.textContent = group.label;
+    section.append(heading);
+
+    for (const id of group.ids) {
+      const state = getQuickBuyState(game, id);
+      if (!state) continue;
+      const slotIdx = quickBuyIds.indexOf(id);
+      const pinned = slotIdx !== -1;
+      const blocked = !pinned && isFull;
+
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = `qb-picker-item${state.isLegendary ? ' legendary' : ''}${!state.unlocked ? ' locked' : ''}`;
+      row.dataset.pickerItemId = id;
+      row.setAttribute('aria-pressed', String(pinned));
+      row.setAttribute('aria-disabled', String(blocked));
+
+      const left = document.createElement('span');
+      left.className = 'qb-picker-item-main';
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'qb-picker-item-name';
+      nameEl.textContent = state.name;
+
+      const statusEl = document.createElement('span');
+      statusEl.className = 'qb-picker-item-status num';
+      statusEl.textContent = state.statusBadge;
+
+      left.append(nameEl, statusEl);
+
+      const right = document.createElement('span');
+      right.className = 'qb-picker-item-right';
+
+      const priceEl = document.createElement('span');
+      priceEl.className = 'qb-picker-item-price num';
+      priceEl.textContent = state.priceText;
+
+      const badgeEl = document.createElement('span');
+      badgeEl.className = 'qb-picker-item-pin num';
+      badgeEl.setAttribute('aria-hidden', 'true');
+      badgeEl.textContent = pinned ? `Slot ${QUICK_BUY_HOTKEYS[slotIdx]}` : blocked ? 'Full' : 'Pin';
+
+      right.append(priceEl, badgeEl);
+      row.append(left, right);
+
+      row.addEventListener('click', () => {
+        handleToggleQuickBuy(id, 'picker');
+      });
+
+      section.append(row);
+    }
+
+    frag.append(section);
+  }
+
+  qbPickerList.replaceChildren(frag);
+  qbPickerList.scrollTop = prevScroll;
+
+  if (activeId) {
+    const restored = qbPickerList.querySelector(`button[data-picker-item-id="${activeId}"]`);
+    if (restored) restored.focus({ preventScroll: true });
+  }
+}
+
+function onQuickBuyPickerToggle(isOpen) {
+  if (btnQbManage) {
+    btnQbManage.setAttribute('aria-expanded', String(isOpen));
+  }
+  if (isOpen) {
+    if (qbPickerNotice) {
+      qbPickerNotice.textContent = '';
+      qbPickerNotice.classList.remove('is-warn');
+    }
+    if (game.phase === 'playing' && !game.paused) {
+      game.paused = true;
+      pausedByModal = true;
+    }
+    renderQuickBuyPicker();
+    positionQuickBuyPickerFallback();
+    syncHud(game);
+  } else {
+    if (qbPickerNotice) {
+      qbPickerNotice.textContent = '';
+      qbPickerNotice.classList.remove('is-warn');
+    }
+    if (pausedByModal && !armoryDialog.open && !helpDialog.open) {
+      pausedByModal = false;
+      game.paused = false;
+    }
+    syncHud(game);
+  }
+}
+
+if (quickBuyPicker) {
+  if (hasNativePopover) {
+    quickBuyPicker.addEventListener('toggle', (e) => {
+      onQuickBuyPickerToggle(e.newState === 'open');
+    });
+  } else {
+    // TODO(baseline/popover): Remove fallback click, outside-click, and Escape handlers for #quick-buy-picker.
+    btnQbManage?.addEventListener('click', () => {
+      if (isQuickBuyPickerOpen()) closeQuickBuyPicker();
+      else openQuickBuyPickerFallback();
+    });
+    btnQbClose?.addEventListener('click', () => {
+      closeQuickBuyPicker();
+      btnQbManage?.focus();
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (!isQuickBuyPickerOpen()) return;
+      if (quickBuyPicker.contains(e.target) || btnQbManage?.contains(e.target)) return;
+      closeQuickBuyPicker();
+    });
+  }
+}
+
+if (!hasAnchorPositioning) {
+  window.addEventListener('resize', positionQuickBuyPickerFallback);
+}
+
+// TODO(baseline/focusgroup): Remove manual roving-tabindex arrow-key fallback for #quick-buy-bar.
+if (!hasNativeFocusgroup && quickBuyBar) {
+  quickBuyBar.addEventListener('focusin', (e) => {
+    const items = getQuickBuyToolbarItems();
+    if (items.includes(e.target)) {
+      syncQuickBuyToolbarTabIndex(e.target);
+    }
+  });
+  quickBuyBar.addEventListener('keydown', (e) => {
+    const items = getQuickBuyToolbarItems();
+    const curIdx = items.indexOf(document.activeElement);
+    if (curIdx === -1 || items.length < 2) return;
+    const rtl = getComputedStyle(quickBuyBar).direction === 'rtl';
+    let nextIdx = -1;
+    if (e.key === 'ArrowRight') nextIdx = (curIdx + (rtl ? -1 : 1) + items.length) % items.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (curIdx + (rtl ? 1 : -1) + items.length) % items.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = items.length - 1;
+    if (nextIdx !== -1) {
+      e.preventDefault();
+      syncQuickBuyToolbarTabIndex(items[nextIdx]);
+      items[nextIdx].focus();
+    }
+  });
+}
+
+rebuildQuickBuyBar();
+syncQuickBuyBar(game, true);
 
 const armoryCardCache = new Map();
 let lastArmoryOrder = '';
 
-function createHireButton(upgradeId, action, defenderKind) {
+function createArmoryPinButton(quickBuyId, upgradeId, actionKey) {
+  const meta = getQuickBuyMeta(quickBuyId);
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'upgrade-pin-btn';
+  btn.dataset.upgradeId = upgradeId;
+  btn.dataset.action = actionKey;
+  btn.dataset.quickBuyId = quickBuyId;
+  btn.setAttribute('aria-pressed', 'false');
+  btn.setAttribute('aria-label', `Pin ${meta ? meta.name : quickBuyId} to Battle Quick-Buy`);
+
+  const tag = document.createElement('span');
+  tag.className = 'pin-slot-tag num';
+  tag.setAttribute('aria-hidden', 'true');
+  tag.hidden = true;
+
+  btn.append(createPinIcon(), tag);
+  btn.addEventListener('click', () => {
+    handleToggleQuickBuy(quickBuyId, 'armory');
+  });
+  return { btn, tag, quickBuyId };
+}
+
+function syncArmoryPinButton(pinEntry) {
+  const slotIdx = quickBuyIds.indexOf(pinEntry.quickBuyId);
+  const pinned = slotIdx !== -1;
+  const full = !pinned && quickBuyIds.length >= MAX_QUICK_BUY_SLOTS;
+  pinEntry.btn.setAttribute('aria-pressed', String(pinned));
+  pinEntry.btn.setAttribute('aria-disabled', String(full));
+  pinEntry.tag.hidden = !pinned;
+  if (pinned) {
+    pinEntry.tag.textContent = QUICK_BUY_HOTKEYS[slotIdx];
+  }
+  const meta = getQuickBuyMeta(pinEntry.quickBuyId);
+  const label = meta ? meta.name : pinEntry.quickBuyId;
+  pinEntry.btn.title = pinned
+    ? `${label} pinned to Quick-Buy (${QUICK_BUY_HOTKEYS[slotIdx]}) — click to unpin`
+    : full
+      ? `Quick-Buy full (${MAX_QUICK_BUY_SLOTS}/${MAX_QUICK_BUY_SLOTS}) — remove a slot first`
+      : `Pin ${label} to battle screen Quick-Buy`;
+}
+
+function createHireButton(upgradeId, action, defenderKind, quickBuyId) {
+  const group = document.createElement('div');
+  group.className = 'upgrade-buy-group';
+
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'upgrade-buy-btn';
@@ -399,7 +1051,10 @@ function createHireButton(upgradeId, action, defenderKind) {
       renderArmory();
     }
   });
-  return { btn, label, price };
+
+  const pin = createArmoryPinButton(quickBuyId, upgradeId, `${action}Pin`);
+  group.append(btn, pin.btn);
+  return { group, btn, label, price, pin };
 }
 
 function getOrCreateArmoryCard(def) {
@@ -430,6 +1085,9 @@ function getOrCreateArmoryCard(def) {
   const actions = document.createElement('div');
   actions.className = 'upgrade-actions';
 
+  const buyGroup = document.createElement('div');
+  buyGroup.className = 'upgrade-buy-group';
+
   const buyBtn = document.createElement('button');
   buyBtn.type = 'button';
   buyBtn.className = 'upgrade-buy-btn';
@@ -445,18 +1103,9 @@ function getOrCreateArmoryCard(def) {
       renderArmory();
     }
   });
-  actions.append(buyBtn);
-
-  let hire = null;
-  let champ = null;
-  if (def.id === 'towerArchers') {
-    hire = createHireButton(def.id, 'hire', 'towerArchers');
-    actions.append(hire.btn);
-  } else if (def.id === 'barracks') {
-    hire = createHireButton(def.id, 'hire', 'barracks');
-    champ = createHireButton(def.id, 'hireChamp', 'champion');
-    actions.append(hire.btn, champ.btn);
-  }
+  const pin = createArmoryPinButton(def.id, def.id, 'pin');
+  buyGroup.append(buyBtn, pin.btn);
+  actions.append(buyGroup);
 
   let sellBtn = null;
   if (!def.isConsumable) {
@@ -473,10 +1122,21 @@ function getOrCreateArmoryCard(def) {
     actions.append(sellBtn);
   }
 
+  let hire = null;
+  let champ = null;
+  if (def.id === 'towerArchers') {
+    hire = createHireButton(def.id, 'hire', 'towerArchers', 'hire:towerArchers');
+    actions.append(hire.group);
+  } else if (def.id === 'barracks') {
+    hire = createHireButton(def.id, 'hire', 'barracks', 'hire:barracks');
+    champ = createHireButton(def.id, 'hireChamp', 'champion', 'hire:champion');
+    actions.append(hire.group, champ.group);
+  }
+
   content.append(nameEl, descEl, actions);
   card.append(artWrap, content);
 
-  entry = { card, lvlEl, descEl, buyBtn, actionSpan, priceSpan, hire, champ, sellBtn };
+  entry = { card, lvlEl, descEl, buyBtn, actionSpan, priceSpan, pin, hire, champ, sellBtn };
   armoryCardCache.set(def.id, entry);
   return entry;
 }
@@ -531,28 +1191,50 @@ function updateArmoryCard(entry, def) {
     entry.priceSpan.textContent = `${formatCompact(cost)}g`;
   }
 
+  syncArmoryPinButton(entry.pin);
+
   if (entry.hire) {
-    const canHire = def.id === 'towerArchers' ? game.canHireArcher() : game.canHirePikeman();
-    entry.hire.btn.hidden = !canHire;
+    const isArchers = def.id === 'towerArchers';
+    const canHire = isArchers ? game.canHireArcher() : game.canHirePikeman();
+    const alive = isArchers ? game.getLivingArchersCount() : game.getLivingPikemenCount();
+    const cap = isArchers ? 12 : 8;
+    const hireCost = isArchers ? game.getHireArcherCost() : game.getHirePikemanCost();
+    entry.hire.group.hidden = false;
+    entry.hire.btn.disabled = !canHire || (!game.unlimitedGold && game.gold < hireCost);
+    entry.hire.label.textContent = canHire
+      ? isArchers
+        ? `Hire Archer (${alive}/${cap})`
+        : `Hire Pikeman (${alive}/${cap})`
+      : isArchers
+        ? `Archers Full (${alive}/${cap})`
+        : `Pikemen Full (${alive}/${cap})`;
+    entry.hire.price.hidden = !canHire;
     if (canHire) {
-      const hireCost = def.id === 'towerArchers' ? game.getHireArcherCost() : game.getHirePikemanCost();
-      entry.hire.btn.disabled = !game.unlimitedGold && game.gold < hireCost;
-      entry.hire.label.textContent =
-        def.id === 'towerArchers'
-          ? `Hire Archer (${game.getLivingArchersCount()}/12)`
-          : `Hire Pikeman (${game.getLivingPikemenCount()}/8)`;
       entry.hire.price.textContent = `${formatCompact(hireCost)}g`;
     }
+    syncArmoryPinButton(entry.hire.pin);
   }
 
   if (entry.champ) {
-    const canHireChamp = game.canHireChampion();
-    entry.champ.btn.hidden = !canHireChamp;
-    if (canHireChamp) {
+    const maxChamps = game.getMaxChampions();
+    const champPinned = quickBuyIds.includes('hire:champion');
+    const showChamp = maxChamps > 0 || champPinned;
+    entry.champ.group.hidden = !showChamp;
+    if (showChamp) {
+      const canHireChamp = game.canHireChampion();
+      const champAlive = game.getLivingChampionsCount();
       const champCost = game.getHireChampionCost();
-      entry.champ.btn.disabled = !game.unlimitedGold && game.gold < champCost;
-      entry.champ.label.textContent = `Hire Champion (${game.getLivingChampionsCount()}/${game.getMaxChampions()})`;
-      entry.champ.price.textContent = `${formatCompact(champCost)}g`;
+      entry.champ.btn.disabled = !canHireChamp || (!game.unlimitedGold && game.gold < champCost);
+      entry.champ.label.textContent = maxChamps === 0
+        ? 'Hire Champion (Rank 6)'
+        : canHireChamp
+          ? `Hire Champion (${champAlive}/${maxChamps})`
+          : `Champions Full (${champAlive}/${maxChamps})`;
+      entry.champ.price.hidden = !canHireChamp;
+      if (canHireChamp) {
+        entry.champ.price.textContent = `${formatCompact(champCost)}g`;
+      }
+      syncArmoryPinButton(entry.champ.pin);
     }
   }
 
@@ -598,14 +1280,16 @@ function renderArmory() {
     upgradeGrid.replaceChildren(...cards);
   }
 
+  renderArmoryQuickBuyTray();
+
   // Keep keyboard focus on an active button if the interacted control became disabled or hidden
   if (focusUpgradeId && focusAction && armoryDialog.open) {
-    const stillFocused = document.activeElement === prevFocus && !prevFocus.disabled && !prevFocus.hidden;
+    const stillFocused = document.activeElement === prevFocus && !prevFocus.disabled && !prevFocus.closest('[hidden]');
     if (!stillFocused) {
-      const nextBtn =
-        upgradeGrid.querySelector(
-          `button[data-upgrade-id="${focusUpgradeId}"][data-action="${focusAction}"]:not([hidden]):not(:disabled)`
-        ) || upgradeGrid.querySelector(`button[data-upgrade-id="${focusUpgradeId}"]:not([hidden]):not(:disabled)`);
+      const candidates = upgradeGrid.querySelectorAll(
+        `button[data-upgrade-id="${focusUpgradeId}"][data-action="${focusAction}"]:not(:disabled), button[data-upgrade-id="${focusUpgradeId}"]:not(:disabled)`
+      );
+      const nextBtn = Array.from(candidates).find((b) => !b.closest('[hidden]'));
       if (nextBtn) nextBtn.focus({ preventScroll: true });
     }
   }
@@ -628,7 +1312,6 @@ function selectArmoryTab(tabBtn, moveFocus = false) {
   renderArmory();
 }
 
-const hasNativeFocusgroup = Object.hasOwn(HTMLElement.prototype, 'focusGroup');
 for (let i = 0; i < armoryTabBtns.length; i++) {
   const tabBtn = armoryTabBtns[i];
   tabBtn.addEventListener('click', () => selectArmoryTab(tabBtn, false));
@@ -652,9 +1335,14 @@ for (let i = 0; i < armoryTabBtns.length; i++) {
 
 function openArmory() {
   if (game.phase !== 'playing') return;
+  closeQuickBuyPicker();
   if (!game.paused) {
     game.paused = true;
     pausedByModal = true;
+  }
+  if (armoryQbStatus) {
+    armoryQbStatus.textContent = '';
+    armoryQbStatus.classList.remove('is-warn');
   }
   renderArmory();
   if (!armoryDialog.open) armoryDialog.showModal();
@@ -662,6 +1350,7 @@ function openArmory() {
 }
 
 function openHelp() {
+  closeQuickBuyPicker();
   if (game.phase === 'playing' && !game.paused) {
     game.paused = true;
     pausedByModal = true;
@@ -672,7 +1361,7 @@ function openHelp() {
 
 function handleModalClose(dialog) {
   dialog.returnValue = '';
-  if (pausedByModal) {
+  if (pausedByModal && !armoryDialog.open && !helpDialog.open && !isQuickBuyPickerOpen()) {
     pausedByModal = false;
     game.paused = false;
   }
@@ -686,6 +1375,7 @@ endDialog.addEventListener('close', () => {
 });
 
 function showEndDialog(g) {
+  closeQuickBuyPicker();
   const accuracy = g.arrowsFired > 0 ? Math.round((g.arrowsHit / g.arrowsFired) * 100) : 0;
   endBadge.textContent = 'KEEP FALLEN';
   endTitle.textContent = `Fallen at Tier ${g.tier}`;
@@ -771,10 +1461,13 @@ btnPause.addEventListener('click', () => {
 
 // Pause gameplay automatically when Help dialog opens via declarative Invoker Command
 helpDialog.addEventListener('command', (e) => {
-  if (e.command === 'show-modal' && game.phase === 'playing' && !game.paused) {
-    game.paused = true;
-    pausedByModal = true;
-    syncHud(game);
+  if (e.command === 'show-modal') {
+    closeQuickBuyPicker();
+    if (game.phase === 'playing' && !game.paused) {
+      game.paused = true;
+      pausedByModal = true;
+      syncHud(game);
+    }
   }
 });
 
@@ -782,6 +1475,7 @@ cheatWarpForm.addEventListener('submit', (e) => {
   e.preventDefault();
   const target = parseInt(cheatWaveInput.value, 10);
   if (!Number.isFinite(target) || target < 1) return;
+  closeQuickBuyPicker();
   if (armoryDialog.open) armoryDialog.close();
   if (helpDialog.open) helpDialog.close();
   if (endDialog.open) endDialog.close();
@@ -880,10 +1574,19 @@ window.addEventListener('keydown', (e) => {
       if (game.phase !== 'title') {
         game.enableUnlimitedGold();
         if (armoryDialog.open) renderArmory();
+        if (isQuickBuyPickerOpen()) renderQuickBuyPicker();
       }
     }
   } else {
     konamiIdx = pressed === KONAMI_SEQ[0] ? 1 : 0;
+  }
+
+  if (isQuickBuyPickerOpen()) {
+    if (!hasNativePopover && e.key === 'Escape') {
+      closeQuickBuyPicker();
+      btnQbManage?.focus();
+    }
+    return;
   }
 
   if (armoryDialog.open || helpDialog.open || endDialog.open) {
@@ -904,6 +1607,8 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+
   const k = e.key.toLowerCase();
   const focusHotkeys = { 0: 'auto', 1: 'air', 2: 'drummers', 3: 'runners', 4: 'bosses', 5: 'catapult' };
   if (focusHotkeys[k]) {
@@ -916,6 +1621,12 @@ window.addEventListener('keydown', (e) => {
     game.activateAbility('catapult', true);
   } else if (k === 'r') {
     game.activateAbility('gateslam', true);
+  } else if (k === 'z') {
+    triggerQuickBuySlot(0);
+  } else if (k === 'x') {
+    triggerQuickBuySlot(1);
+  } else if (k === 'c') {
+    triggerQuickBuySlot(2);
   } else if (k === 'u') {
     openArmory();
   } else if (k === 'f') {

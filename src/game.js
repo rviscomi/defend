@@ -622,6 +622,11 @@ export class Game {
     return true;
   }
 
+  announceQuickBuy(label, color = '#9c670b') {
+    if (this.phase !== 'playing') return;
+    this.floatingTexts.push(new FloatingText(CASTLE_X + 35, CASTLE_TOP_Y - 54, label, color, 1.05));
+  }
+
   syncPikemen() {
     const lvl = this.upgrades.barracks;
     const maxChamps = this.getMaxChampions();

@@ -111,6 +111,37 @@
         <div class="wave-banner-sub" id="wave-banner-sub">Hold the keep</div>
       </div>
 
+      <!-- Battle Screen Quick-Buy Bar (up to 3 pinned Armory items) -->
+      <div class="quick-buy-hud" id="quick-buy-hud" hidden>
+        <!-- TODO(baseline/focusgroup): Remove manual roving tabindex fallback for quick-buy toolbar. -->
+        <div class="quick-buy-bar" id="quick-buy-bar" role="toolbar" focusgroup="toolbar wrap" aria-label="Quick-buy armory items">
+          <div class="quick-buy-slots" id="quick-buy-slots" role="group" aria-label="Pinned quick-buy buttons" hidden></div>
+          <button type="button" class="quick-buy-manage-btn" id="btn-qb-manage" popovertarget="quick-buy-picker" aria-haspopup="dialog" aria-expanded="false"></button>
+        </div>
+
+        <!-- TODO(baseline/popover): Remove fallback toggle/light-dismiss script and @supports not selector(:popover-open) CSS. -->
+        <!-- TODO(baseline/anchor-positioning): Remove JS getBoundingClientRect() fallback positioning for #quick-buy-picker. -->
+        <div class="quick-buy-picker" id="quick-buy-picker" popover="auto" role="dialog" aria-labelledby="qb-picker-title">
+          <div class="qb-picker-header">
+            <div>
+              <h2 id="qb-picker-title" class="qb-picker-title">Battle Quick-Buy</h2>
+              <p class="qb-picker-sub">Pin up to 3 Armory items for instant buying (<kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd>).</p>
+            </div>
+            <div class="qb-picker-header-right">
+              <span class="qb-count-pill num" id="qb-picker-count">0 / 3</span>
+              <button type="button" class="icon-btn qb-close-btn" id="btn-qb-close" popovertarget="quick-buy-picker" popovertargetaction="hide" aria-label="Close Quick-Buy picker">
+                <svg class="ui-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                  <path d="m5 5 10 10m0-10L5 15"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="qb-picker-slots" id="qb-picker-slots" role="group" aria-label="Pinned Quick-Buy slots"></div>
+          <p class="qb-picker-notice" id="qb-picker-notice" role="status" aria-live="polite"></p>
+          <div class="qb-picker-list" id="qb-picker-list"></div>
+        </div>
+      </div>
+
       <!-- Start Overlay (Title Screen) -->
       <section class="title-overlay" id="title-overlay" aria-labelledby="game-title">
         <div class="title-card">
@@ -144,6 +175,7 @@
             <span><kbd>Right-Click</kbd> Grab &amp; Fling</span>
             <span><kbd>0</kbd>–<kbd>5</kbd> AI Focus</span>
             <span><kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>R</kbd> Siege Powers</span>
+            <span><kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> Quick-Buy</span>
           </div>
 
           <div class="highscore-line num" id="title-highscore"></div>
@@ -248,6 +280,7 @@
         </button>
       </div>
     </footer>
+    <p class="sr-only" id="ui-status" role="status" aria-live="polite" aria-atomic="true"></p>
   </div>
 
   <!-- Armory / Upgrade Modal -->
@@ -276,7 +309,15 @@
 
     <div class="upgrade-ledger" id="upgrade-grid" role="tabpanel" aria-labelledby="tab-all"></div>
 
-    <div class="dialog-footer">
+    <div class="dialog-footer armory-footer">
+      <div class="armory-qb-tray" id="armory-qb-tray">
+        <div class="armory-qb-meta">
+          <span class="armory-qb-label">Battle Quick-Buy</span>
+          <span class="qb-count-pill num" id="armory-qb-count">0 / 3</span>
+        </div>
+        <div class="armory-qb-slots" id="armory-qb-slots" role="group" aria-label="Pinned Battle Quick-Buy slots"></div>
+        <p class="armory-qb-status" id="armory-qb-status" role="status" aria-live="polite"></p>
+      </div>
       <button type="button" class="primary-btn" command="close" commandfor="armory-dialog" autofocus>Back to Battle</button>
     </div>
   </dialog>
@@ -302,6 +343,7 @@
           <li><strong>Boiling Tar (<kbd>W</kbd>):</strong> Pours scorching pitch before the gate—melts rams and slows ground troops.</li>
           <li><strong>Catapult (<kbd>E</kbd>):</strong> Launches a heavy boulder that shatters shields and scatters formations.</li>
           <li><strong>Gate Slam (<kbd>R</kbd>):</strong> Unleashes a shockwave from the gatehouse that shatters shields, knocks Climbers off the wall, and blasts gate attackers far backward.</li>
+          <li><strong>Battle Quick-Buy (<kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd>):</strong> Pin up to 3 Armory upgrades, consumables, or defender hires to the battle screen via the Quick-Buy bar or Armory pin buttons for instant mid-combat buying.</li>
           <li><strong>Speed (<kbd>F</kbd>) · Pause (<kbd>P</kbd>) · Armory (<kbd>U</kbd>) · Mute (<kbd>M</kbd>)</strong></li>
         </ul>
       </section>

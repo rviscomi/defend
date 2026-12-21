@@ -118,7 +118,7 @@ const game = new Game({
   onGameEnd: showEndDialog,
 });
 
-// Local click fallbacks for Invoker Commands (`command` / `commandfor`) so dialogs work offline & in all browsers
+// TODO(baseline/invoker-commands): Remove click fallbacks for command/commandfor dialog buttons.
 if (!('commandForElement' in HTMLButtonElement.prototype)) {
   if (btnHelp) {
     btnHelp.addEventListener('click', () => {
@@ -133,7 +133,7 @@ if (!('commandForElement' in HTMLButtonElement.prototype)) {
   }
 }
 
-// Fallbacks for browsers lacking <dialog closedby="any" | "none">
+// TODO(baseline/dialog-closedby): Remove pointer outside-click and cancel fallbacks for closedby="any" and closedby="none".
 if (!('closedBy' in HTMLDialogElement.prototype)) {
   const outside = (e, dialog) => {
     const r = dialog.getBoundingClientRect();
@@ -273,6 +273,7 @@ function syncHud(g) {
     const active = btn.dataset.focus === g.focusTarget;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    // TODO(baseline/focusgroup): Replace manual roving tabIndex with focusgroupstart.
     btn.tabIndex = active ? 0 : -1;
   }
 
@@ -533,6 +534,7 @@ function selectArmoryTab(tabBtn, moveFocus = false) {
   for (const b of armoryTabBtns) {
     const isSelected = b === tabBtn;
     b.setAttribute('aria-selected', String(isSelected));
+    // TODO(baseline/focusgroup): Remove manual roving tabIndex assignment (focusgroupstart is already toggled below).
     b.tabIndex = isSelected ? 0 : -1;
     b.toggleAttribute('focusgroupstart', isSelected);
   }
@@ -545,6 +547,7 @@ function selectArmoryTab(tabBtn, moveFocus = false) {
 for (let i = 0; i < armoryTabBtns.length; i++) {
   const tabBtn = armoryTabBtns[i];
   tabBtn.addEventListener('click', () => selectArmoryTab(tabBtn, false));
+  // TODO(baseline/focusgroup): Remove manual arrow-key roving focus handler in favor of focusgroup="tablist nomemory".
   tabBtn.addEventListener('keydown', (e) => {
     let nextIdx = -1;
     if (e.key === 'ArrowRight') nextIdx = (i + 1) % armoryTabBtns.length;
@@ -718,6 +721,7 @@ for (let i = 0; i < focusBtns.length; i++) {
   btn.addEventListener('click', () => {
     game.setFocusTarget(btn.dataset.focus);
   });
+  // TODO(baseline/focusgroup): Remove manual arrow-key roving focus handler in favor of focusgroup="radiogroup nomemory".
   btn.addEventListener('keydown', (e) => {
     let next = -1;
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (i + 1) % focusBtns.length;

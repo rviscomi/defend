@@ -153,6 +153,7 @@
 
     <!-- Bottom Tactical Dock -->
     <footer class="tactical-dock" aria-label="AI focus and abilities">
+      <!-- TODO(baseline/focusgroup): Add focusgroup="radiogroup nomemory", toggle focusgroupstart on the active button, and remove manual role="radiogroup" and role="radio" attributes. -->
       <div class="dock-section focus-group" role="radiogroup" aria-label="AI turret focus target">
         <span class="dock-group-label" aria-hidden="true">AI Focus</span>
         <button type="button" class="tool-btn focus-btn active" data-focus="auto" role="radio" aria-checked="true" title="Auto: Each turret &amp; archer uses smart default targeting (0)">
@@ -265,6 +266,7 @@
       </div>
     </div>
 
+    <!-- TODO(baseline/focusgroup): Add focusgroup="tablist nomemory" and remove manual role="tablist", role="tab", and tabindex attributes. -->
     <div class="armory-tabs" role="tablist" aria-label="Armory categories">
       <button type="button" role="tab" class="armory-tab" id="tab-all" data-tab="all" aria-controls="upgrade-grid" aria-selected="true" tabindex="0">All</button>
       <button type="button" role="tab" class="armory-tab" id="tab-offense" data-tab="offense" aria-controls="upgrade-grid" aria-selected="false" tabindex="-1">Offense &amp; Turrets</button>

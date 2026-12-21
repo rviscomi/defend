@@ -824,6 +824,7 @@ dialog::backdrop {
   border-bottom: 1px solid var(--hairline);
 }
 
+/* TODO(baseline/scrollbar-width): Remove ::-webkit-scrollbar display: none fallback. */
 .armory-tabs::-webkit-scrollbar {
   display: none;
 }

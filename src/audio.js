@@ -19,7 +19,7 @@ class SoundEngine {
   ensureContext() {
     if (this.muted) return null;
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const AudioCtx = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
       this.compressor = this.ctx.createDynamicsCompressor();

@@ -2,6 +2,10 @@ import { CASTLE_X, ENEMY_TYPES, GRAVITY, GROUND_Y, RIGHT_BARRIER_X, WORLD_H, WOR
 
 let nextId = 1;
 
+export function resetEntityIds() {
+  nextId = 1;
+}
+
 export class Enemy {
   constructor(type, tier, isHardcore) {
     const spec = ENEMY_TYPES[type];
@@ -156,6 +160,8 @@ export class Projectile {
     kind = 'arrow', // arrow | fireArrow | boulder | enemyBoulder
     pierce = 0,
     radius = 6,
+    source = null,
+    attackerType = null,
   }) {
     this.id = nextId++;
     this.x = x;
@@ -169,6 +175,8 @@ export class Projectile {
     this.kind = kind;
     this.pierce = pierce;
     this.radius = radius;
+    this.source = source;
+    this.attackerType = attackerType;
     this.hitIds = new Set();
     this.alive = true;
     this.stuck = false;

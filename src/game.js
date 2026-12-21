@@ -101,9 +101,25 @@ const TOWER_SLOTS_BASE = buildTowerArcherSlots(false);
 const TOWER_SLOTS_WITH_TOWER = buildTowerArcherSlots(true);
 
 export class Game {
-  constructor(callbacks) {
+  constructor(callbacks, options = {}) {
     this.callbacks = callbacks; // { onHudUpdate, onWaveBanner, onGameEnd }
+    this.headless = Boolean(options.headless);
+    this.nowMs =
+      typeof options.nowMs === 'function'
+        ? options.nowMs
+        : () => (this.headless ? this.elapsed * 1000 : performance.now());
+    this.telemetry = options.telemetry || null;
     this.reset('standard', true);
+  }
+
+  _applyEnemyDamage(enemy, amount, source, opts = undefined) {
+    const prevHp = enemy.hp;
+    const killed = enemy.takeDamage(amount, opts);
+    if (this.telemetry?.onDamageDealt) {
+      const effective = Math.max(0, prevHp - enemy.hp);
+      this.telemetry.onDamageDealt(source, effective, amount, enemy, killed, Boolean(opts?.isHeadshot));
+    }
+    return killed;
   }
 
   reset(difficulty = 'standard', stayOnTitle = false) {
@@ -273,6 +289,7 @@ export class Game {
     const refund = getUpgradeSellValueFor(def, lvl);
     this.upgrades[id] = lvl - 1;
     this.gold += refund;
+    this.telemetry?.onGoldEarned?.('sell', refund, id);
 
     if (id === 'wallFortify' || id === 'aegis') {
       this.castleMaxHp = this.computeCastleMaxHp();
@@ -379,15 +396,20 @@ export class Game {
     if (!def.isConsumable) {
       this.upgrades[id] = lvl + 1;
     }
+    this.telemetry?.onGoldSpent?.(def.isConsumable ? 'consumable' : 'upgrade', id, cost, this.upgrades[id] || 0);
 
     if (id === 'wallFortify') {
       const prevMax = this.castleMaxHp;
       this.castleMaxHp = this.computeCastleMaxHp();
       const gain = Math.max(120, this.castleMaxHp - prevMax);
+      const prevHp = this.castleHp;
       this.castleHp = Math.min(this.castleMaxHp, this.castleHp + gain);
+      this.telemetry?.onWallHealed?.('wallFortify', this.castleHp - prevHp);
     } else if (id === 'repair') {
       const heal = Math.max(140, Math.round(this.castleMaxHp * 0.25));
+      const prevHp = this.castleHp;
       this.castleHp = Math.min(this.castleMaxHp, this.castleHp + heal);
+      this.telemetry?.onWallHealed?.('repair', this.castleHp - prevHp);
     } else if (id === 'healDefenders') {
       let healedCount = 0;
       const slots = this.getTowerArcherSlots();
@@ -423,7 +445,9 @@ export class Game {
     } else if (id === 'aegis') {
       const prevMax = this.castleMaxHp;
       this.castleMaxHp = this.computeCastleMaxHp();
+      const prevHp = this.castleHp;
       this.castleHp = Math.min(this.castleMaxHp, this.castleHp + Math.max(400, this.castleMaxHp - prevMax));
+      this.telemetry?.onWallHealed?.('aegis', this.castleHp - prevHp);
       sound.playVictory();
       this.floatingTexts.push(new FloatingText(CASTLE_X + 10, CASTLE_TOP_Y - 60, 'AEGIS WARD FORGED!', '#28568a', 1.3));
     } else if (id === 'cataclysm') {
@@ -591,6 +615,7 @@ export class Game {
     if (!this.unlimitedGold && this.gold < cost) return false;
     if (!this.unlimitedGold) this.gold -= cost;
     cfg.add();
+    this.telemetry?.onGoldSpent?.('hire', kind, cost, 0);
     sound.playCoin();
     this.saveRun();
     this.callbacks.onHudUpdate(this);
@@ -635,8 +660,12 @@ export class Game {
 
     // Periodic Treasury bounty keeps the economy flowing seamlessly with no wave breaks
     const treasuryBonus = getTreasuryTierBonus(this.upgrades.treasury || 0);
-    const bonus = 20 + newTier * 7 + treasuryBonus;
+    const baseBonus = 20 + newTier * 7;
+    const bonus = baseBonus + treasuryBonus;
     this.gold += bonus;
+    this.telemetry?.onGoldEarned?.('tierBonus', baseBonus);
+    if (treasuryBonus > 0) this.telemetry?.onGoldEarned?.('treasuryTierBonus', treasuryBonus);
+    this.telemetry?.onTierAdvance?.(newTier, this.condition.id);
     this.score += 300 * newTier;
     this.floatingTexts.push(
       new FloatingText(CASTLE_X + 60, CASTLE_TOP_Y - 76, `+${formatCompact(bonus)}g`, '#9c670b', 1.05)
@@ -726,7 +755,9 @@ export class Game {
           aliveCounts[e.type] = (aliveCounts[e.type] || 0) + 1;
         }
         const type = pickEnemyType(this.tier, aliveCounts);
-        this.enemies.push(new Enemy(type, continuousTier, this.isHardcore));
+        const enemy = new Enemy(type, continuousTier, this.isHardcore);
+        this.enemies.push(enemy);
+        this.telemetry?.onEnemySpawned?.(enemy);
         this.spawnTimer = getSpawnInterval(this.elapsed, this.isHardcore);
       }
 
@@ -735,7 +766,9 @@ export class Game {
         if (this.bossSpawnTimer <= 0) {
           this.pendingBosses--;
           this.bossSpawnTimer = 6.5;
-          this.enemies.push(new Enemy('warlord', continuousTier, this.isHardcore));
+          const boss = new Enemy('warlord', continuousTier, this.isHardcore);
+          this.enemies.push(boss);
+          this.telemetry?.onEnemySpawned?.(boss);
         }
       }
 
@@ -758,7 +791,9 @@ export class Game {
         this.masonTimer -= tickInterval;
         const healPerSec = Math.max(mLvl * 3, this.castleMaxHp * (getMasonsHealPctPerSec(mLvl) / 100));
         const heal = Math.max(1, Math.round(healPerSec * tickInterval));
+        const prevHp = this.castleHp;
         this.castleHp = Math.min(this.castleMaxHp, this.castleHp + heal);
+        this.telemetry?.onWallHealed?.('masons', this.castleHp - prevHp);
       }
     }
 
@@ -918,13 +953,16 @@ export class Game {
     return { vx: 0, vy: 0 };
   }
 
-  damageTowerArcher(index, amount) {
+  damageTowerArcher(index, amount, attackerType = 'unknown') {
     const a = this.towerArchers[index];
     if (!a || !a.alive) return false;
+    const prevHp = a.hp;
     a.hp -= amount;
     a.hitFlash = 0.2;
     const slot = this.getTowerArcherSlots()[index];
-    if (a.hp <= 0) {
+    const died = a.hp <= 0;
+    this.telemetry?.onDefenderDamaged?.('towerArcher', Math.min(prevHp, amount), attackerType, died);
+    if (died) {
       a.hp = 0;
       a.alive = false;
       if (slot) {
@@ -1060,6 +1098,7 @@ export class Game {
           damage: arrowDmg,
           owner: 'tower',
           kind: hasBrazier ? 'fireArrow' : 'arrow',
+          source: 'towerArcher',
         });
         proj.targetEnemyId = target.id;
         this.projectiles.push(proj);
@@ -1141,6 +1180,7 @@ export class Game {
           kind: 'ballistaBolt',
           pierce: getBallistaPierce(lvl),
           radius: 9,
+          source: 'ballista',
         })
       );
       sound.playWallHit(false);
@@ -1195,6 +1235,7 @@ export class Game {
           owner: 'tower',
           kind: 'fireBomb',
           radius: 10,
+          source: 'mortar',
         })
       );
       sound.playExplosion(false);
@@ -1235,7 +1276,7 @@ export class Game {
         target.burnTimer = Math.max(target.burnTimer, 2.0);
         target.burnDps = Math.max(target.burnDps, dps * 0.12);
         if (target.shieldHp > 0) target.shieldHp = Math.max(0, target.shieldHp - 25);
-        const killed = target.takeDamage(Math.round(dps * 0.25));
+        const killed = this._applyEnemyDamage(target, Math.round(dps * 0.25), 'sunfire');
         this.spawnSparks(tx, ty, '#e9b23b', 3);
         if (killed) this.onEnemyKilled(target, false);
       }
@@ -1265,6 +1306,7 @@ export class Game {
           kind: isBoulder ? 'fireBomb' : 'fireArrow',
           pierce: 0,
           radius: isBoulder ? 12 : 6,
+          source: 'cataclysm',
         })
       );
     }
@@ -1304,7 +1346,7 @@ export class Game {
         e.rallyImmuneTimer = Math.max(e.rallyImmuneTimer, slowDur);
         e.slowTimer = Math.max(e.slowTimer, slowDur);
         const drummerBonus = e.type === 'drummer' ? 2.5 : 1.0;
-        const killed = e.takeDamage(Math.round(baseDmg * drummerBonus));
+        const killed = this._applyEnemyDamage(e, Math.round(baseDmg * drummerBonus), 'belltower');
         if (killed) this.onEnemyKilled(e, false);
       }
       this.floatingTexts.push(new FloatingText(bellX + 80, bellY, 'DREAD TOLL!', '#274f7d', 1.05));
@@ -1332,7 +1374,7 @@ export class Game {
     for (const e of this.enemies) {
       if (!this.isGroundedEnemy(e)) continue;
       if (e.x >= CASTLE_X && e.x <= moatRight) {
-        const killed = e.takeDamage(Math.round(dps * 0.35));
+        const killed = this._applyEnemyDamage(e, Math.round(dps * 0.35), 'moat');
         if (killed) this.onEnemyKilled(e, false);
       }
     }
@@ -1351,7 +1393,7 @@ export class Game {
             e.burnTimer = Math.max(e.burnTimer, 1.0);
             e.burnDps = Math.max(e.burnDps, pool.dps * 0.25);
             e.slowTimer = Math.max(e.slowTimer, 0.8);
-            const killed = e.takeDamage(pool.dps * 0.35);
+            const killed = this._applyEnemyDamage(e, pool.dps * 0.35, 'tar');
             if (killed) this.onEnemyKilled(e, false);
           }
         }
@@ -1414,14 +1456,17 @@ export class Game {
               if (!this.isGroundedEnemy(e)) continue;
               if (e.x >= p.x - 12 && e.x <= p.x + 76) {
                 e.slowTimer = Math.max(e.slowTimer, 1.3);
-                const killed = e.takeDamage(p.damage, { knockbackX: 34, knockbackY: e.canBeGrabbed ? -170 : 0 });
+                const killed = this._applyEnemyDamage(e, p.damage, 'champion', {
+                  knockbackX: 34,
+                  knockbackY: e.canBeGrabbed ? -170 : 0,
+                });
                 if (killed) this.onEnemyKilled(e, false);
               }
             }
           } else {
             // Pike thrust slows & shoves back charging Lancers and melee foes!
             target.slowTimer = Math.max(target.slowTimer, 0.85);
-            const killed = target.takeDamage(p.damage, { knockbackX: 16 });
+            const killed = this._applyEnemyDamage(target, p.damage, 'pikeman', { knockbackX: 16 });
             this.spawnSparks(target.x - 10, target.y - 26, '#1e1b18', 4);
             if (killed) this.onEnemyKilled(target, false);
           }
@@ -1459,7 +1504,7 @@ export class Game {
       if (e.burnTimer > 0 && e.state !== 'dead') {
         e.burnTimer = Math.max(0, e.burnTimer - dt);
         if (e.burnDps > 0) {
-          const killed = e.takeDamage(e.burnDps * dt);
+          const killed = this._applyEnemyDamage(e, e.burnDps * dt, 'burn');
           if (killed) {
             this.onEnemyKilled(e, false);
           }
@@ -1521,7 +1566,7 @@ export class Game {
             sound.playSplat();
             this.spawnSparks(e.x, GROUND_Y - 6, '#1e1b18', 10);
             this.triggerShake(5, 0.18);
-            const killed = e.takeDamage(fallDmg, { knockbackX: 0 });
+            const killed = this._applyEnemyDamage(e, fallDmg, 'fling', { knockbackX: 0 });
             this.floatingTexts.push(new FloatingText(e.x, e.y - 45, `SLAM! -${formatCompact(fallDmg)}`, '#c2352b', 1.05));
             if (killed) {
               this.flings++;
@@ -1532,7 +1577,12 @@ export class Game {
               if (other === e || other.state === 'dead') continue;
               if (Math.abs(other.x - e.x) < 48 && Math.abs(other.y - GROUND_Y) < 35) {
                 const splashMult = !other.armorBroken && other.spec.splashResist ? 1 - other.spec.splashResist : 1.0;
-                const splashKill = other.takeDamage(Math.max(1, Math.round(fallDmg * 0.35 * splashMult)), { knockbackX: 25 });
+                const splashKill = this._applyEnemyDamage(
+                  other,
+                  Math.max(1, Math.round(fallDmg * 0.35 * splashMult)),
+                  'fling',
+                  { knockbackX: 25 }
+                );
                 if (splashKill) this.onEnemyKilled(other, false);
               }
             }
@@ -1590,7 +1640,7 @@ export class Game {
               .filter((idx) => idx >= 0);
             if (aliveArchers.length > 0) {
               const targetIdx = aliveArchers[Math.floor(Math.random() * aliveArchers.length)];
-              this.damageTowerArcher(targetIdx, dmg);
+              this.damageTowerArcher(targetIdx, dmg, e.type);
             } else {
               this.damageCastle(dmg, false, e);
             }
@@ -1626,9 +1676,17 @@ export class Game {
           const rawTaken = Math.max(1, Math.round(e.damage * dmgMult));
           const hitCap = Math.max(1, Math.round(blockingPikeman.maxHp * (blockingPikeman.isChampion ? 0.12 : 0.28)));
           const taken = Math.min(rawTaken, hitCap);
+          const prevHp = blockingPikeman.hp;
           blockingPikeman.hp -= taken;
           blockingPikeman.hitFlash = 0.16;
-          if (blockingPikeman.hp <= 0) {
+          const died = blockingPikeman.hp <= 0;
+          this.telemetry?.onDefenderDamaged?.(
+            blockingPikeman.isChampion ? 'champion' : 'pikeman',
+            Math.min(prevHp, taken),
+            e.type,
+            died
+          );
+          if (died) {
             blockingPikeman.alive = false;
             blockingPikeman.hp = 0;
             this.spawnSparks(blockingPikeman.x, blockingPikeman.y - 24, blockingPikeman.isChampion ? '#e9b23b' : '#28568a', 12);
@@ -1704,6 +1762,7 @@ export class Game {
         damage: e.damage,
         owner: 'enemy',
         kind: 'arrow',
+        attackerType: e.type,
       })
     );
   }
@@ -1727,6 +1786,7 @@ export class Game {
         owner: 'enemy',
         kind: 'enemyBoulder',
         radius: 11,
+        attackerType: e.type,
       })
     );
   }
@@ -1779,7 +1839,7 @@ export class Game {
         if (Math.hypot(other.x - sapper.x, other.y - sapper.y) <= radius) {
           const splashMult = !other.armorBroken && other.spec.splashResist ? 1 - other.spec.splashResist : 1.0;
           const blastDmg = Math.max(1, Math.round(Math.max(baseDmg, Math.round(other.maxHp * 0.35)) * splashMult));
-          const killed = other.takeDamage(blastDmg, { knockbackX: 45, knockbackY: -240 });
+          const killed = this._applyEnemyDamage(other, blastDmg, 'sapperChain', { knockbackX: 45, knockbackY: -240 });
           if (killed) {
             chainKills++;
             this.onEnemyKilled(other, false);
@@ -1789,6 +1849,7 @@ export class Game {
       if (chainKills >= 2) {
         const bonusGold = chainKills * 10;
         this.gold += bonusGold;
+        this.telemetry?.onGoldEarned?.('chainBlast', bonusGold);
         this.score += chainKills * 250;
         this.floatingTexts.push(
           new FloatingText(sapper.x, sapper.y - 92, `CHAIN BLAST x${chainKills}! +${bonusGold}g`, '#c98a1c', 1.25)
@@ -1814,10 +1875,10 @@ export class Game {
                 if (!this.towerArchers[ai].alive || !slots[ai]) continue;
                 const d = Math.hypot(slots[ai].x - p.x, slots[ai].y - p.y);
                 if (d <= 125) {
-                  this.damageTowerArcher(ai, p.damage);
+                  this.damageTowerArcher(ai, p.damage, p.attackerType || 'catapult');
                 }
               }
-              this.damageCastle(p.damage, true, null);
+              this.damageCastle(p.damage, true, null, p.attackerType || 'catapult');
             } else {
               let hitIdx = -1;
               let bestD = 70;
@@ -1830,9 +1891,9 @@ export class Game {
                 }
               }
               if (hitIdx >= 0) {
-                this.damageTowerArcher(hitIdx, p.damage);
+                this.damageTowerArcher(hitIdx, p.damage, p.attackerType || 'archer');
               } else {
-                this.damageCastle(p.damage, false, null);
+                this.damageCastle(p.damage, false, null, p.attackerType || 'archer');
               }
             }
             this.spawnSparks(CASTLE_X, p.y, '#4a433a', p.kind === 'enemyBoulder' ? 14 : 5);
@@ -1845,7 +1906,7 @@ export class Game {
       }
 
       if (p.explodedOnGround && (p.kind === 'boulder' || p.kind === 'fireBomb')) {
-        this.explodePlayerBoulder(p.x, GROUND_Y, p.damage, p.kind === 'fireBomb');
+        this.explodePlayerBoulder(p.x, GROUND_Y, p.damage, p.kind === 'fireBomb', p.source);
       }
 
       if (!p.alive) {
@@ -1895,7 +1956,7 @@ export class Game {
         // Pass through airborne Sky Raiders / flung enemies so heavy ordnance always detonates on the ground horde
         if (e.state === 'glide' || e.state === 'flung' || e.state === 'grabbed') continue;
         if (segMaxX + p.radius >= bLeft && segMinX - p.radius <= bRight && segMaxY + p.radius >= bTop && segMinY - p.radius <= bBottom) {
-          this.explodePlayerBoulder(p.x, p.y, p.damage, p.kind === 'fireBomb');
+          this.explodePlayerBoulder(p.x, p.y, p.damage, p.kind === 'fireBomb', p.source);
           p.alive = false;
           return;
         }
@@ -1913,7 +1974,10 @@ export class Game {
             this.addCombo();
           }
           p.hitIds.add(e.id);
+          const sapperHp = e.hp;
+          const projSrc = p.source || (p.owner === 'player' ? 'bow' : p.owner === 'tower' ? 'towerArcher' : 'volley');
           this.detonateSapper(e, false);
+          this.telemetry?.onDamageDealt?.(projSrc, sapperHp, sapperHp, e, true, true);
           this.onEnemyKilled(e, true, 'KEG SHOT!');
           return;
         }
@@ -1979,7 +2043,16 @@ export class Game {
 
       const headshotMult = isHeadshot ? this.getHeadshotMultiplier() : 1.0;
       const dmg = Math.max(1, Math.round(p.damage * headshotMult * siegeMult * armorMult));
-      const killed = e.takeDamage(dmg, { isHeadshot, knockbackX: isHeadshot ? 14 : 6 });
+      const projSource =
+        p.source ||
+        (p.kind === 'ballistaBolt'
+          ? 'ballista'
+          : p.owner === 'player'
+            ? 'bow'
+            : p.owner === 'tower'
+              ? 'towerArcher'
+              : 'volley');
+      const killed = this._applyEnemyDamage(e, dmg, projSource, { isHeadshot, knockbackX: isHeadshot ? 14 : 6 });
       if (p.kind === 'fireArrow') {
         e.burnTimer = Math.max(e.burnTimer, 2.4);
         e.burnDps = Math.max(e.burnDps, dmg * 0.14);
@@ -2021,10 +2094,11 @@ export class Game {
     }
   }
 
-  explodePlayerBoulder(x, y, damage, isFireBomb = false) {
+  explodePlayerBoulder(x, y, damage, isFireBomb = false, source = null) {
     const radius = isFireBomb
       ? getMortarRadius(this.upgrades.mortar)
       : Math.min(220, ABILITY_BASE.catapult.radius + this.upgrades.abilities * 12);
+    const dmgSource = source || (isFireBomb ? 'mortar' : 'catapult');
     sound.playExplosion(!isFireBomb);
     this.triggerShake(isFireBomb ? 6 : 14, isFireBomb ? 0.2 : 0.38);
     this.spawnSparks(x, y - 10, isFireBomb ? '#d96b1f' : '#4f4840', isFireBomb ? 18 : 26);
@@ -2049,10 +2123,15 @@ export class Game {
         }
         const heavyBonus = !isFireBomb && e.spec.isHeavy ? 2.5 : 1.0;
         const splashMult = !e.armorBroken && e.spec.splashResist ? 1 - e.spec.splashResist : 1.0;
-        const killed = e.takeDamage(Math.max(1, Math.round(damage * falloff * heavyBonus * splashMult)), {
-          knockbackX: isFireBomb ? 28 : 80,
-          knockbackY: isFireBomb ? -140 : -310,
-        });
+        const killed = this._applyEnemyDamage(
+          e,
+          Math.max(1, Math.round(damage * falloff * heavyBonus * splashMult)),
+          dmgSource,
+          {
+            knockbackX: isFireBomb ? 28 : 80,
+            knockbackY: isFireBomb ? -140 : -310,
+          }
+        );
         if (killed) this.onEnemyKilled(e, false);
       }
     }
@@ -2083,16 +2162,19 @@ export class Game {
 
     this.gold += goldGain;
     this.score += scoreGain;
+    this.telemetry?.onGoldEarned?.('kill', goldGain);
+    this.telemetry?.onEnemyKilled?.(e, isHeadshot, customTag, goldGain);
     sound.playCoin();
 
     const label = customTag ? `${customTag} +${formatCompact(goldGain)}g` : `+${formatCompact(goldGain)}g`;
     this.floatingTexts.push(new FloatingText(e.x, e.y - 28, label, '#9c670b', 0.92));
   }
 
-  damageCastle(amount, heavy = false, attacker = null) {
+  damageCastle(amount, heavy = false, attacker = null, attackerType = null) {
     if (this.phase !== 'playing') return;
     const reduced = Math.max(1, Math.round(amount * this.getAegisDamageMult()));
     this.castleHp = Math.max(0, this.castleHp - reduced);
+    this.telemetry?.onCastleDamaged?.(reduced, attacker?.type || attackerType || 'unknown', this.condition?.id || 'calm');
     this.wallHitFlash = 1.0;
     this.wallDamageCooldown = getMasonsRepairDelay(this.upgrades.masons || 0);
     sound.playWallHit(heavy);
@@ -2105,7 +2187,17 @@ export class Game {
     const totalRetaliation = spikeDmg + aegisDmg;
     if (totalRetaliation > 0 && attacker && attacker.state !== 'dead') {
       this.spawnSparks(attacker.x, attacker.y - 30, aegisDmg > 0 ? '#e9b23b' : '#4a433a', 4);
+      const prevHp = attacker.hp;
       const killed = attacker.takeDamage(totalRetaliation, { knockbackX: 16 });
+      if (this.telemetry?.onDamageDealt) {
+        const eff = Math.max(0, prevHp - attacker.hp);
+        if (spikeDmg > 0) {
+          this.telemetry.onDamageDealt('gateSpikes', (eff * spikeDmg) / totalRetaliation, spikeDmg, attacker, killed && aegisDmg === 0, false);
+        }
+        if (aegisDmg > 0) {
+          this.telemetry.onDamageDealt('aegisShock', (eff * aegisDmg) / totalRetaliation, aegisDmg, attacker, killed && spikeDmg === 0, false);
+        }
+      }
       if (killed) this.onEnemyKilled(attacker, false);
     }
 
@@ -2182,7 +2274,7 @@ export class Game {
         target.state = 'grabbed';
         target.vx = 0;
         target.vy = 0;
-        this.grabSamples = [{ x: worldPos.x, y: worldPos.y, t: performance.now() }];
+        this.grabSamples = [{ x: worldPos.x, y: worldPos.y, t: this.nowMs() }];
         sound.playGrab();
         return;
       }
@@ -2209,7 +2301,7 @@ export class Game {
       const e = this.grabbedEnemy;
       e.x = Math.max(CASTLE_X + 18, Math.min(RIGHT_BARRIER_X, worldPos.x));
       e.y = Math.max(40, Math.min(GROUND_Y, worldPos.y + 20));
-      const now = performance.now();
+      const now = this.nowMs();
       this.grabSamples.push({ x: e.x, y: e.y, t: now });
       if (this.grabSamples.length > 6) this.grabSamples.shift();
     } else if (this.activeTool === 'grab') {
@@ -2228,7 +2320,7 @@ export class Game {
       const samples = this.grabSamples;
       this.grabSamples = [];
       if (e.state === 'dead') return;
-      const now = performance.now();
+      const now = this.nowMs();
       const recent = samples.filter((s) => now - s.t <= 160);
       const first = recent[0];
       const last = recent[recent.length - 1];
@@ -2314,6 +2406,7 @@ export class Game {
         owner: 'player',
         kind: isFire ? 'fireArrow' : 'arrow',
         pierce,
+        source: 'bow',
       });
       proj.explosive = isExplosive;
       proj.targetEnemyId = intendedTarget ? intendedTarget.id : null;
@@ -2411,14 +2504,14 @@ export class Game {
           e.vRot = 8;
           e.peakAirY = e.y;
           e.x = Math.max(CASTLE_X + 24, e.x + 28);
-          const killed = e.takeDamage(dmg);
+          const killed = this._applyEnemyDamage(e, dmg, 'gateslam');
           if (killed) this.onEnemyKilled(e, false);
         } else {
           // Heavy pushback even on Rams, Juggernauts, Lancers & Warlords!
           const push = e.type === 'ram' || e.type === 'warlord' ? 95 : 155;
           e.x = Math.min(WORLD_W - 40, e.x + push * falloff);
           e.slowTimer = Math.max(e.slowTimer, 2.0);
-          const killed = e.takeDamage(dmg);
+          const killed = this._applyEnemyDamage(e, dmg, 'gateslam');
           if (killed) this.onEnemyKilled(e, false);
         }
       }
@@ -2472,6 +2565,7 @@ export class Game {
             damage: Math.round(cfg.damage * fireScale),
             owner: 'ability',
             kind: 'fireArrow',
+            source: 'volley',
           })
         );
       }
@@ -2500,6 +2594,7 @@ export class Game {
             owner: 'player',
             kind: 'boulder',
             radius: 15,
+            source: 'catapult',
           })
         );
       }
@@ -2511,6 +2606,12 @@ export class Game {
   }
 
   updateParticlesAndText(dt) {
+    if (this.headless) {
+      if (this.floatingTexts.length > 0) this.floatingTexts.length = 0;
+      if (this.shockwaves.length > 0) this.shockwaves.length = 0;
+      if (this.particles.length > 0) this.particles.length = 0;
+      return;
+    }
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
       const sw = this.shockwaves[i];
       sw.life -= dt;
@@ -2532,6 +2633,7 @@ export class Game {
   }
 
   spawnSparks(x, y, color, count) {
+    if (this.headless) return;
     const budget = Math.max(0, 180 - this.particles.length);
     const n = Math.min(count, budget);
     for (let i = 0; i < n; i++) {
@@ -2557,7 +2659,7 @@ export class Game {
   }
 
   saveRun() {
-    if (this.phase !== 'playing') return;
+    if (this.headless || this.phase !== 'playing') return;
     saveRunData({
       difficulty: this.difficulty,
       tier: this.tier,
@@ -2586,6 +2688,7 @@ export class Game {
   }
 
   clearSavedRun() {
+    if (this.headless) return;
     clearSavedRunData();
   }
 
@@ -2661,7 +2764,7 @@ export class Game {
   }
 
   saveRecord() {
-    if (this.unlimitedGold) return;
+    if (this.headless || this.unlimitedGold) return;
     saveRecordData({ score: this.score, tier: this.tier, elapsed: this.elapsed });
   }
 

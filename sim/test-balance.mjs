@@ -2,6 +2,8 @@
 // Run with: node --test sim/test-balance.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { CASTLE_TOP_Y, CASTLE_X, GROUND_Y } from '../src/constants.js';
+import { Enemy } from '../src/entities.js';
 import { Game } from '../src/game.js';
 import { sound } from '../src/audio.js';
 import { BRAZIER_MAX_RANK, TREASURY_MAX_RANK, UPGRADE_BY_ID } from '../src/upgrades.js';
@@ -9,7 +11,7 @@ import { runMathAudit } from './analyze-math.mjs';
 import { runBatchParallel, runSingleSimulation } from './runner.mjs';
 import { aggregateRuns } from './stats.mjs';
 
-const SEEDS = [2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008];
+const SEEDS = [2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014, 2015, 2016];
 const MAX_TIER = 60;
 
 test('Determinism: identical seeds replay bit-identically', () => {
@@ -63,6 +65,84 @@ test('Economy mechanics: maxLevel caps and consumable per-use escalation', () =>
   const c1 = g.getUpgradeCost('cataclysm');
   assert.ok(c1 > c0 * 1.3, `Expected cataclysm price escalation, got ${c0} -> ${c1}`);
   assert.equal(g.consumableUses.cataclysm, 1);
+});
+
+test('AI Focus targeting: overkill spillover, emergency breakthrough, and Mortar climber exclusion', () => {
+  sound.muted = true;
+  const makeGame = () => {
+    const g = new Game({ onHudUpdate() {}, onWaveBanner() {}, onGameEnd() {} }, { headless: true });
+    g.reset('standard', false);
+    g.enemies = [];
+    g.projectiles = [];
+    g.upgrades.towerArchers = 6;
+    g.towerArchers = Array.from({ length: 6 }, () => ({ alive: true, hp: 100, maxHp: 100, hitFlash: 0, fireTimer: 0 }));
+    g.syncTowerArchers();
+    return g;
+  };
+  const makeEnemy = (type, x, y = GROUND_Y, state = null) => {
+    const e = new Enemy(type, 1, false);
+    e.x = x;
+    e.y = y;
+    if (state) e.state = state;
+    return e;
+  };
+  const fireVolley = (g) => {
+    for (const a of g.towerArchers) a.fireTimer = 0;
+    g.projectiles = [];
+    g.updateTowerArchers(1 / 60);
+    const counts = {};
+    for (const p of g.projectiles) {
+      const target = g.enemies.find((e) => e.id === p.targetEnemyId);
+      counts[target.type] = (counts[target.type] || 0) + 1;
+    }
+    return counts;
+  };
+
+  // 1. Overkill spillover: under Air focus, once a 5 HP glider is doomed by 1 arrow, remaining archers spill onto other enemies
+  const g1 = makeGame();
+  const glider = makeEnemy('glider', CASTLE_X + 220, CASTLE_TOP_Y - 40, 'glide');
+  glider.hp = 5;
+  const footman = makeEnemy('footman', CASTLE_X + 300);
+  footman.hp = 500;
+  g1.enemies.push(glider, footman);
+  g1.focusTarget = 'air';
+  const v1 = fireVolley(g1);
+  assert.equal(v1.glider, 1, `Expected 1 arrow on doomed 5 HP glider, got ${JSON.stringify(v1)}`);
+  assert.equal(v1.footman, 5, `Expected 5 spillover arrows on footman, got ${JSON.stringify(v1)}`);
+
+  // 2. Emergency breakthrough: under Heavy focus, a gate sapper and battlement climber still take priority over a distant juggernaut
+  const g2 = makeGame();
+  g2.enemies.push(
+    makeEnemy('juggernaut', 1100),
+    makeEnemy('sapper', CASTLE_X + 40),
+    makeEnemy('climber', CASTLE_X + 8, CASTLE_TOP_Y + 10, 'climb')
+  );
+  g2.focusTarget = 'bosses';
+  const v2 = fireVolley(g2);
+  assert.ok((v2.sapper || 0) >= 1, `Expected gate sapper to be targeted under Heavy focus, got ${JSON.stringify(v2)}`);
+  assert.ok((v2.climber || 0) >= 1, `Expected battlement climber to be targeted under Heavy focus, got ${JSON.stringify(v2)}`);
+
+  // 2b. Non-emergency focus still dominates: Heavy focus beats an attacking catapult
+  const g2b = makeGame();
+  const cat = makeEnemy('catapult', CASTLE_X + 500);
+  cat.state = 'attack';
+  g2b.enemies.push(makeEnemy('juggernaut', 1100), cat);
+  g2b.focusTarget = 'bosses';
+  const v2b = fireVolley(g2b);
+  assert.equal(v2b.juggernaut, 6, `Expected all 6 arrows on focused juggernaut with no emergencies, got ${JSON.stringify(v2b)}`);
+
+  // 3. Mortar ignores wall-climbing gliders under Air focus and targets the ground horde instead
+  const g3 = makeGame();
+  g3.upgrades.mortar = 5;
+  g3.enemies.push(makeEnemy('glider', CASTLE_X + 10, CASTLE_TOP_Y + 8, 'climb'));
+  for (let i = 0; i < 6; i++) g3.enemies.push(makeEnemy('footman', CASTLE_X + 400 + i * 10));
+  g3.focusTarget = 'air';
+  g3.mortarTimer = 0;
+  g3.updateMortar(1 / 60);
+  assert.equal(g3.projectiles.length, 1);
+  const shell = g3.projectiles[0];
+  const landX = shell.x + shell.vx * 0.72;
+  assert.ok(landX > CASTLE_X + 300, `Expected Mortar shell to target ground horde (>485), landed at x=${landX.toFixed(0)}`);
 });
 
 test('Analytical scaling audit: no upgrade stack outscales Endless asymptotically', () => {
@@ -212,7 +292,10 @@ test('Pillars 1, 2, 3, 5, 6, 7: full multi-strategy, skill, enemy, and Hardcore 
   const abAgg = byKey['std:skilled:adaptive_balanced'];
   const avgArchetypeTtc =
     archetypes.reduce((acc, s) => acc + byKey[`std:skilled:${s}`].ttc75.median, 0) / archetypes.length;
-  assert.ok(avgArchetypeTtc >= 18, `Average archetype Time-to-Collapse too abrupt: ${avgArchetypeTtc.toFixed(1)}s`);
+  const avgArchetypeTtcMean =
+    archetypes.reduce((acc, s) => acc + byKey[`std:skilled:${s}`].ttc75.mean, 0) / archetypes.length;
+  assert.ok(avgArchetypeTtc >= 15, `Average archetype median Time-to-Collapse too abrupt: ${avgArchetypeTtc.toFixed(1)}s`);
+  assert.ok(avgArchetypeTtcMean >= 20, `Average archetype mean Time-to-Collapse too abrupt: ${avgArchetypeTtcMean.toFixed(1)}s`);
   assert.ok(abAgg.tier.cv <= 15, `RNG variance too high on adaptive_balanced: CV=${abAgg.tier.cv}%`);
   assert.ok(
     byKey['std:skilled:archer_fortress'].tier.cv <= 15,

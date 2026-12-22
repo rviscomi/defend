@@ -1004,13 +1004,13 @@ export class Game {
     return false;
   }
 
-  computeArcherThreatScore(e) {
+  computeArcherThreatScore(e, isFocused = false) {
     let score = (WORLD_W - e.x) * 0.25;
 
     if ((e.type === 'climber' || e.type === 'glider') && e.state === 'climb' && e.y <= CASTLE_TOP_Y + 12) {
-      score += 900;
+      score += 1400;
     } else if (e.type === 'sapper') {
-      score += 520 + (e.x < CASTLE_X + 260 ? 380 : 0);
+      score += 520 + (e.x < CASTLE_X + 260 ? 880 : 0);
     } else if (e.type === 'catapult') {
       score += 440 + (e.state === 'attack' ? 240 : 0);
     } else if (e.type === 'climber') {
@@ -1035,23 +1035,26 @@ export class Game {
     if (e.hasFrontShield()) score -= 140;
     if (e.spec.arrowResist) score -= Math.round(e.spec.arrowResist * 200);
 
+    // Apply AI Focus Fire doctrine as a strong priority bonus while allowing immediate wall/gate emergencies through
+    if (isFocused) score += 850;
+
     return score;
   }
 
-  pickArcherTarget(liveEnemies, incomingDmgMap) {
-    const focusPool = this.getFocusCandidates(liveEnemies);
-    const pool = focusPool.length > 0 ? focusPool : liveEnemies;
-    if (pool.length === 0) return null;
+  pickArcherTarget(liveEnemies, incomingDmgMap, focusSet = null) {
+    if (liveEnemies.length === 0) return null;
 
-    // Prefer targets that aren't already doomed by in-flight arrows
-    const notDoomed = pool.filter((e) => (incomingDmgMap.get(e.id) || 0) < e.hp + (e.shieldHp || 0));
-    const candidates = notDoomed.length > 0 ? notDoomed : pool;
+    const resolvedFocus = focusSet ?? new Set(this.getFocusCandidates(liveEnemies));
+
+    // Prefer targets that aren't already doomed by in-flight arrows, spilling over to other enemies if all focused targets are doomed
+    const notDoomed = liveEnemies.filter((e) => (incomingDmgMap.get(e.id) || 0) < e.hp + (e.shieldHp || 0));
+    const candidates = notDoomed.length > 0 ? notDoomed : liveEnemies;
 
     let best = candidates[0];
-    let bestScore = this.computeArcherThreatScore(best);
+    let bestScore = this.computeArcherThreatScore(best, resolvedFocus.has(best));
     for (let i = 1; i < candidates.length; i++) {
       const cur = candidates[i];
-      const sc = this.computeArcherThreatScore(cur);
+      const sc = this.computeArcherThreatScore(cur, resolvedFocus.has(cur));
       if (sc > bestScore) {
         bestScore = sc;
         best = cur;
@@ -1095,13 +1098,15 @@ export class Game {
     const cooldownBase = getTowerArcherCooldown(lvl);
     const towerArrowSpeed = 760 * (this.condition?.arrowSpeedMult || 1.0);
 
+    let focusSet = null;
     for (let i = 0; i < count; i++) {
       const archer = this.towerArchers[i];
       if (!archer || !archer.alive) continue;
       archer.fireTimer -= dt * haste;
       if (archer.fireTimer <= 0) {
         archer.fireTimer = cooldownBase + Math.random() * 0.25;
-        const target = this.pickArcherTarget(liveEnemies, incomingDmgMap);
+        if (!focusSet) focusSet = new Set(this.getFocusCandidates(liveEnemies));
+        const target = this.pickArcherTarget(liveEnemies, incomingDmgMap, focusSet);
         if (!target) continue;
 
         const slot = slots[i];
@@ -1221,10 +1226,8 @@ export class Game {
     const lvl = this.upgrades.mortar;
     if (lvl <= 0 || this.phase !== 'playing') return;
 
-    // Only target grounded enemies so Mortar never wastes bombs on airborne Sky Raiders
-    const liveEnemies = this.enemies.filter(
-      (e) => e.state !== 'dead' && e.state !== 'glide' && e.state !== 'flung' && e.state !== 'grabbed' && e.x < WORLD_W - 20
-    );
+    // Only target grounded enemies so Mortar never wastes bombs on airborne Sky Raiders or wall climbers
+    const liveEnemies = this.enemies.filter((e) => this.isGroundedEnemy(e) && e.x < WORLD_W - 20);
     if (liveEnemies.length === 0) return;
 
     this.mortarTimer -= dt * this.getDefenderHaste();
@@ -2020,7 +2023,7 @@ export class Game {
     const isArrow = p.kind === 'arrow' || p.kind === 'fireArrow';
     let targets = this.enemies;
     if (isArrow && p.targetEnemyId != null) {
-      // Let aimed or AI-focused arrows fly past front blockers to reach their intended single target
+      // Let aimed or tower arrows fly past front blockers to reach their intended single target
       const targeted = this.enemies.find((en) => en.id === p.targetEnemyId && en.state !== 'dead' && en.x <= WORLD_W - 8);
       if (targeted) targets = [targeted];
     }

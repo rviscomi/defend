@@ -1946,9 +1946,10 @@ export class Game {
   updateProjectiles(dt) {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
+      const wasStuck = p.stuck;
       p.update(dt, this.condition.wind || 0);
 
-      if (!p.stuck && p.alive) {
+      if (!wasStuck && p.alive) {
         if (p.owner === 'enemy') {
           // Check hit on castle wall (and Tower Archers stationed on the parapet!)
           if (p.x <= CASTLE_X && p.y >= CASTLE_TOP_Y - 20) {
@@ -2010,35 +2011,81 @@ export class Game {
     return cx * cx + cy * cy;
   }
 
+  _segIntersectsBox(x1, y1, x2, y2, left, right, top, bottom) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    let tMin = 0;
+    let tMax = 1;
+
+    if (dx === 0) {
+      if (x1 < left || x1 > right) return false;
+    } else {
+      let t1 = (left - x1) / dx;
+      let t2 = (right - x1) / dx;
+      if (t1 > t2) {
+        const tmp = t1;
+        t1 = t2;
+        t2 = tmp;
+      }
+      if (t1 > tMin) tMin = t1;
+      if (t2 < tMax) tMax = t2;
+      if (tMin > tMax) return false;
+    }
+
+    if (dy === 0) {
+      if (y1 < top || y1 > bottom) return false;
+    } else {
+      let t1 = (top - y1) / dy;
+      let t2 = (bottom - y1) / dy;
+      if (t1 > t2) {
+        const tmp = t1;
+        t1 = t2;
+        t2 = tmp;
+      }
+      if (t1 > tMin) tMin = t1;
+      if (t2 < tMax) tMax = t2;
+      if (tMin > tMax) return false;
+    }
+
+    return true;
+  }
+
   checkFriendlyProjectileHit(p) {
     const x1 = p.prevX ?? p.x;
     const y1 = p.prevY ?? p.y;
     const x2 = p.x;
     const y2 = p.y;
-    const segMinX = x1 < x2 ? x1 : x2;
-    const segMaxX = x1 > x2 ? x1 : x2;
-    const segMinY = y1 < y2 ? y1 : y2;
-    const segMaxY = y1 > y2 ? y1 : y2;
 
     const isArrow = p.kind === 'arrow' || p.kind === 'fireArrow';
     let targets = this.enemies;
     if (isArrow && p.targetEnemyId != null) {
-      // Let aimed or tower arrows fly past front blockers to reach their intended single target
-      const targeted = this.enemies.find((en) => en.id === p.targetEnemyId && en.state !== 'dead' && en.x <= WORLD_W - 8);
-      if (targeted) targets = [targeted];
+      // Only let aimed/tower arrows fly past front blockers while still approaching their intended target;
+      // once past the target (e.g. a miss), fall back to all enemies so arrows never ghost through the crowd behind.
+      const targeted = this.enemies.find((en) => en.id === p.targetEnemyId && en.state !== 'dead');
+      if (targeted) {
+        const tb = targeted.getBodyBounds();
+        const approaching = p.vx >= 0 ? x1 <= tb.right : x1 >= tb.left;
+        if (approaching && tb.left <= WORLD_W - 4) {
+          targets = [targeted];
+        } else {
+          p.targetEnemyId = null;
+        }
+      } else {
+        p.targetEnemyId = null;
+      }
     }
 
     for (const e of targets) {
       if (e.state === 'dead' || p.hitIds.has(e.id)) continue;
-      // Prevent spawn-camping invisible enemies before they enter the battlefield
-      if (e.x > WORLD_W - 8) continue;
 
       const { left: bLeft, right: bRight, top: bTop, bottom: bBottom } = e.getBodyBounds();
+      // Prevent spawn-camping invisible enemies before they enter the battlefield
+      if (bLeft > WORLD_W - 4) continue;
 
       if (p.kind === 'boulder' || p.kind === 'fireBomb') {
         // Pass through airborne Sky Raiders / flung enemies so heavy ordnance always detonates on the ground horde
         if (e.state === 'glide' || e.state === 'flung' || e.state === 'grabbed') continue;
-        if (segMaxX + p.radius >= bLeft && segMinX - p.radius <= bRight && segMaxY + p.radius >= bTop && segMinY - p.radius <= bBottom) {
+        if (this._segIntersectsBox(x1, y1, x2, y2, bLeft - p.radius, bRight + p.radius, bTop - p.radius, bBottom + p.radius)) {
           this.explodePlayerBoulder(p.x, p.y, p.damage, p.kind === 'fireBomb', p.source);
           p.alive = false;
           return;
@@ -2082,15 +2129,13 @@ export class Game {
         hit = true;
       }
       if (!hit) {
-        // Check segment bounding box overlap + midpoint/endpoint inside body bounds
-        if (segMaxX >= bLeft && segMinX <= bRight && segMaxY >= bTop && segMinY <= bBottom) {
-          const midX = (x1 + x2) * 0.5;
-          const midY = (y1 + y2) * 0.5;
-          if (
-            (x2 >= bLeft && x2 <= bRight && y2 >= bTop && y2 <= bBottom) ||
-            (midX >= bLeft && midX <= bRight && midY >= bTop && midY <= bBottom) ||
-            (x1 >= bLeft && x1 <= bRight && y1 >= bTop && y1 <= bBottom)
-          ) {
+        // Exact swept segment-vs-AABB intersection so fast or diagonal arrows never tunnel through enemies
+        const pad = p.kind === 'ballistaBolt' ? p.radius * 0.5 : 2;
+        if (this._segIntersectsBox(x1, y1, x2, y2, bLeft - pad, bRight + pad, bTop - pad, bBottom + pad)) {
+          hit = true;
+        } else {
+          const wing = e.getGliderWingBounds();
+          if (wing && this._segIntersectsBox(x1, y1, x2, y2, wing.left, wing.right, wing.top, wing.bottom)) {
             hit = true;
           }
         }
@@ -2513,7 +2558,8 @@ export class Game {
         source: 'bow',
       });
       proj.explosive = isExplosive;
-      proj.targetEnemyId = intendedTarget ? intendedTarget.id : null;
+      // Only assign targetEnemyId to the center arrow so multi-shot spread arrows can hit surrounding enemies
+      proj.targetEnemyId = intendedTarget && Math.abs(spread) < 0.01 ? intendedTarget.id : null;
       this.projectiles.push(proj);
       this.arrowsFired++;
     }

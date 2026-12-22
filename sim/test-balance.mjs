@@ -2,8 +2,8 @@
 // Run with: node --test sim/test-balance.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CASTLE_TOP_Y, CASTLE_X, GROUND_Y } from '../src/constants.js';
-import { Enemy } from '../src/entities.js';
+import { CASTLE_TOP_Y, CASTLE_X, GROUND_Y, WORLD_W } from '../src/constants.js';
+import { Enemy, Projectile } from '../src/entities.js';
 import { Game } from '../src/game.js';
 import { sound } from '../src/audio.js';
 import { BRAZIER_MAX_RANK, TREASURY_MAX_RANK, UPGRADE_BY_ID } from '../src/upgrades.js';
@@ -143,6 +143,84 @@ test('AI Focus targeting: overkill spillover, emergency breakthrough, and Mortar
   const shell = g3.projectiles[0];
   const landX = shell.x + shell.vx * 0.72;
   assert.ok(landX > CASTLE_X + 300, `Expected Mortar shell to target ground horde (>485), landed at x=${landX.toFixed(0)}`);
+});
+
+test('Enemy hitboxes & arrow collision: pass-through, ground-stick, slab sweep, glider wing, and right edge', () => {
+  sound.muted = true;
+  const makeGame = () => {
+    const g = new Game({ onHudUpdate() {}, onWaveBanner() {}, onGameEnd() {} }, { headless: true });
+    g.reset('standard', false);
+    g.enemies = [];
+    g.projectiles = [];
+    return g;
+  };
+
+  // 1. Missed arrow that has passed its targetEnemyId still hits enemies behind it
+  const g1 = makeGame();
+  const front = new Enemy('footman', 1, false);
+  front.x = 500;
+  front.y = GROUND_Y;
+  const back = new Enemy('footman', 1, false);
+  back.x = 600;
+  back.y = GROUND_Y;
+  g1.enemies.push(front, back);
+  const p1 = new Projectile({ x: 600, y: GROUND_Y - 25, vx: 800, vy: 0, damage: 30, owner: 'player', kind: 'arrow' });
+  p1.prevX = 580;
+  p1.prevY = GROUND_Y - 25;
+  p1.targetEnemyId = front.id;
+  g1.checkFriendlyProjectileHit(p1);
+  assert.ok(back.hp < back.maxHp, `Expected arrow past targetEnemyId to hit back enemy (hp=${back.hp}/${back.maxHp})`);
+  assert.equal(p1.alive, false);
+
+  // 2. Falling arrow that crosses an enemy's lower body on the same tick it hits GROUND_Y still deals damage
+  const g2 = makeGame();
+  const e2 = new Enemy('footman', 1, false);
+  e2.x = 500;
+  e2.y = GROUND_Y;
+  g2.enemies.push(e2);
+  const p2 = new Projectile({ x: 495, y: GROUND_Y - 14, vx: 400, vy: 1200, damage: 30, owner: 'player', kind: 'arrow' });
+  g2.projectiles.push(p2);
+  g2.updateProjectiles(1 / 60);
+  assert.ok(e2.hp < e2.maxHp, `Expected falling arrow on ground-stick frame to hit enemy (hp=${e2.hp}/${e2.maxHp})`);
+  assert.equal(g2.projectiles.length, 0);
+
+  // 3. Exact slab-method segment-vs-box catches diagonal corner cuts where endpoints and midpoint are outside
+  const g3 = makeGame();
+  const e3 = new Enemy('footman', 1, false);
+  e3.x = 500;
+  e3.y = GROUND_Y;
+  g3.enemies.push(e3);
+  const p3 = new Projectile({ x: 500, y: GROUND_Y + 8, vx: 1200, vy: 1200, damage: 30, owner: 'player', kind: 'arrow' });
+  p3.prevX = 468;
+  p3.prevY = GROUND_Y - 24;
+  g3.checkFriendlyProjectileHit(p3);
+  assert.ok(e3.hp < e3.maxHp, `Expected diagonal swept arrow to hit enemy (hp=${e3.hp}/${e3.maxHp})`);
+
+  // 4. Glider wing is hittable while gliding and knocks the Sky Raider out of the air
+  const g4 = makeGame();
+  const gl = new Enemy('glider', 1, false);
+  gl.x = 500;
+  gl.y = 250;
+  gl.state = 'glide';
+  g4.enemies.push(gl);
+  const p4 = new Projectile({ x: 515, y: 250 - 58, vx: 800, vy: 0, damage: 30, owner: 'player', kind: 'arrow' });
+  p4.prevX = 495;
+  p4.prevY = 250 - 58;
+  g4.checkFriendlyProjectileHit(p4);
+  assert.ok(gl.hp < gl.maxHp, `Expected glider wing shot to deal damage (hp=${gl.hp}/${gl.maxHp})`);
+  assert.equal(gl.state, 'flung');
+
+  // 5. Wide entering siege units are hittable as soon as their visible front crosses onto the battlefield
+  const g5 = makeGame();
+  const ram = new Enemy('ram', 1, false);
+  ram.x = WORLD_W - 2;
+  ram.y = GROUND_Y;
+  g5.enemies.push(ram);
+  const p5 = new Projectile({ x: WORLD_W - 35, y: GROUND_Y - 30, vx: 800, vy: 0, damage: 30, owner: 'player', kind: 'arrow' });
+  p5.prevX = WORLD_W - 50;
+  p5.prevY = GROUND_Y - 30;
+  g5.checkFriendlyProjectileHit(p5);
+  assert.ok(ram.hp < ram.maxHp, `Expected visible front of entering ram to be hittable (hp=${ram.hp}/${ram.maxHp})`);
 });
 
 test('Analytical scaling audit: no upgrade stack outscales Endless asymptotically', () => {

@@ -81,22 +81,47 @@ export class Enemy {
 
   getHeadPos() {
     if (this.spec.headRadius <= 0) return null;
-    const h = this.spec.height;
+    const s = this.spec.scale || 1;
     return {
-      x: this.x,
-      y: this.y - h + this.spec.headRadius,
+      x: this.x - 3 * s,
+      y: this.y - 46 * s,
       r: this.spec.headRadius + 3, // slight generosity for satisfying headshots
     };
   }
 
   getBodyBounds() {
-    const w = this.spec.width || 24 * this.spec.scale;
-    const h = this.spec.height;
+    const s = this.spec.scale || 1;
+    if (this.spec.width) {
+      const w = this.spec.width;
+      return {
+        left: this.x - w * 0.5,
+        right: this.x + w * 0.5,
+        top: this.y - this.spec.height,
+        bottom: this.y,
+      };
+    }
+    // Stick figures lean slightly forward (-3*s); include front kite shield when intact
+    let left = this.x - 14 * s;
+    const right = this.x + 12 * s;
+    if (this.hasFrontShield()) {
+      left = Math.min(left, this.x - 22 * s);
+    }
     return {
-      left: this.x - w * 0.5,
-      right: this.x + w * 0.5,
-      top: this.y - h,
+      left,
+      right,
+      top: this.y - this.spec.height,
       bottom: this.y,
+    };
+  }
+
+  getGliderWingBounds() {
+    if (this.type !== 'glider' || this.state !== 'glide') return null;
+    const s = this.spec.scale || 1;
+    return {
+      left: this.x - 34 * s,
+      right: this.x + 32 * s,
+      top: this.y - 66 * s,
+      bottom: this.y - 48 * s,
     };
   }
 

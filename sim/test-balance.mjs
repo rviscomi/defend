@@ -223,6 +223,30 @@ test('Enemy hitboxes & arrow collision: pass-through, ground-stick, slab sweep, 
   assert.ok(ram.hp < ram.maxHp, `Expected visible front of entering ram to be hittable (hp=${ram.hp}/${ram.maxHp})`);
 });
 
+test('Boiling Tar covers the full moat width at any moat upgrade level', () => {
+  sound.muted = true;
+  const g = new Game({ onHudUpdate() {}, onWaveBanner() {}, onGameEnd() {} }, { headless: true });
+  g.reset('standard', false);
+  g.tier = 15;
+  g.enemies = [];
+
+  // Without moat, tar keeps its 185px base width
+  g.upgrades.moat = 0;
+  g.activateAbility('tar', true);
+  assert.equal(g.tarPools.length, 1);
+  assert.equal(g.tarPools[0].width, 185);
+
+  // Upgrading moat while tar is active expands the pool and damages enemies at the far edge of the moat
+  g.upgrades.moat = 10;
+  const farEdgeEnemy = new Enemy('footman', 1, false);
+  farEdgeEnemy.x = g.getMoatRight() - 2;
+  farEdgeEnemy.y = GROUND_Y;
+  g.enemies.push(farEdgeEnemy);
+  g.updateTarPools(0.4);
+  assert.equal(g.tarPools[0].width, g.getMoatWidth());
+  assert.ok(farEdgeEnemy.hp < farEdgeEnemy.maxHp, `Expected Boiling Tar to burn enemy at far edge of maxed moat`);
+});
+
 test('Analytical scaling audit: no upgrade stack outscales Endless asymptotically', () => {
   const audit = runMathAudit();
   assert.equal(audit.thresholds.treasuryElasticity, 0, 'Royal Treasury must be capped (0 asymptotic elasticity)');

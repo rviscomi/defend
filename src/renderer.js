@@ -1159,8 +1159,8 @@ export class Renderer {
       ctx.ellipse(pool.x + pool.width * 0.5, GROUND_Y + 2, pool.width * 0.5, 7, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Flickering ink flames
-      const flames = 9;
+      // Flickering ink flames (scaled with pool width so wide moats stay evenly lit)
+      const flames = Math.max(9, Math.round(pool.width / 20));
       for (let i = 0; i < flames; i++) {
         const fx = pool.x + (i + 0.5) * (pool.width / flames);
         const fh = 12 + Math.sin(game.elapsed * 14 + i * 2.1) * 7;

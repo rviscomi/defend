@@ -1397,6 +1397,10 @@ export class Game {
     return CASTLE_X + this.getMoatWidth();
   }
 
+  getTarPoolWidth() {
+    return Math.max(185, this.getMoatWidth());
+  }
+
   updateMoat(dt) {
     const lvl = this.upgrades.moat;
     if (lvl <= 0 || this.phase !== 'playing') return;
@@ -1417,15 +1421,19 @@ export class Game {
   }
 
   updateTarPools(dt) {
+    const tarW = this.getTarPoolWidth();
     for (let i = this.tarPools.length - 1; i >= 0; i--) {
       const pool = this.tarPools[i];
+      pool.x = CASTLE_X + 2;
+      pool.width = Math.max(pool.width, tarW);
       pool.duration -= dt;
       pool.tickPhase += dt;
       if (pool.tickPhase >= 0.35) {
         pool.tickPhase -= 0.35;
+        const poolRight = Math.max(pool.x + pool.width, this.getMoatRight());
         for (const e of this.enemies) {
           if (!this.isGroundedEnemy(e)) continue;
-          if (e.x >= pool.x && e.x <= pool.x + pool.width) {
+          if (e.x >= CASTLE_X && e.x <= poolRight) {
             e.burnTimer = Math.max(e.burnTimer, 1.0);
             e.burnDps = Math.max(e.burnDps, pool.dps * 0.25);
             e.slowTimer = Math.max(e.slowTimer, 0.8);
@@ -2674,17 +2682,20 @@ export class Game {
       const brazierDuration = getBrazierTarDurationBonus(this.upgrades.brazier || 0);
       const dur = cfg.duration + this.upgrades.abilities * 1.0 + brazierDuration;
       const dps = cfg.dps * dmgScale;
+      const tarW = this.getTarPoolWidth();
       if (this.tarPools.length >= 2) {
         // Refresh oldest pool instead of stacking unbounded overlapping tar pools
         const oldest = this.tarPools[0];
+        oldest.x = CASTLE_X + 2;
+        oldest.width = tarW;
         oldest.duration = dur;
         oldest.dps = Math.max(oldest.dps, dps);
       } else {
-        this.tarPools.push(new TarPool(CASTLE_X + 6, 185, dur, dps));
+        this.tarPools.push(new TarPool(CASTLE_X + 2, tarW, dur, dps));
       }
       this.cooldowns.tar = this.getAbilityCooldownMax('tar');
       sound.playExplosion(false);
-      this.floatingTexts.push(new FloatingText(CASTLE_X + 95, GROUND_Y - 50, 'BOILING TAR!', '#d96b1f', 1.1));
+      this.floatingTexts.push(new FloatingText(CASTLE_X + tarW * 0.5, GROUND_Y - 50, 'BOILING TAR!', '#d96b1f', 1.1));
       return;
     }
 

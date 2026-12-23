@@ -14,6 +14,7 @@ import {
 import { Renderer } from './renderer.js';
 import { loadQuickBuyData, saveQuickBuyData } from './storage.js';
 import { UPGRADE_BY_ID, UPGRADE_DEFS } from './upgrades.js';
+import { registerWebMcp } from './webmcp.js';
 
 // DOM Elements
 const stageWrap = document.querySelector('.stage-wrap');
@@ -1497,3 +1498,30 @@ document.addEventListener('visibilitychange', () => {
 });
 
 startLoop();
+
+registerWebMcp({
+  game,
+  syncHud,
+  onStartGame: ({ difficulty, resume }) => {
+    if (armoryDialog.open) armoryDialog.close();
+    if (helpDialog.open) helpDialog.close();
+    if (endDialog.open) endDialog.close();
+    pausedByModal = false;
+    if (resume) {
+      titleOverlay.hidden = true;
+      if (!game.resumeSavedRun()) {
+        titleOverlay.hidden = false;
+        updateHighscoreBanner();
+        return false;
+      }
+      return true;
+    }
+    game.clearSavedRun();
+    titleOverlay.hidden = true;
+    game.reset(difficulty, false);
+    return true;
+  },
+  onAfterPurchase: () => {
+    if (armoryDialog.open) renderArmory();
+  },
+});

@@ -5,17 +5,36 @@ import { getUpgradeSellValueFor, UPGRADE_BY_ID, UPGRADE_DEFS } from './upgrades.
 const VALID_FOCUS_MODES = ['auto', 'air', 'drummers', 'runners', 'bosses', 'catapult'];
 const VALID_ABILITIES = ['volley', 'tar', 'catapult', 'gateslam'];
 const VALID_GAME_SPEEDS = [1, 2, 4, 8];
+const VALID_DIFFICULTIES = ['standard', 'hardcore'];
+const VALID_AIM_PARTS = ['head', 'body'];
+const VALID_DEFENDER_KINDS = ['archer', 'pikeman', 'champion'];
+const VALID_UPGRADE_ACTIONS = ['buy', 'sell'];
 
-function jsonResult(payload) {
-  return {
-    content: [
-      {
-        type: 'text',
-        text: JSON.stringify(payload),
-      },
-    ],
-  };
-}
+const ERROR_SCHEMA = {
+  type: 'object',
+  properties: {
+    error: { type: 'string' },
+  },
+  required: ['error'],
+};
+
+const SUMMARY_PROPERTIES = {
+  phase: { type: 'string', enum: ['title', 'playing', 'defeat'] },
+  paused: { type: 'boolean' },
+  difficulty: { type: 'string', enum: VALID_DIFFICULTIES },
+  tier: { type: 'number' },
+  elapsedSeconds: { type: 'number' },
+  gameSpeed: { type: 'number', enum: VALID_GAME_SPEEDS },
+  castleHp: { type: 'number' },
+  castleMaxHp: { type: 'number' },
+  gold: { type: ['number', 'null'] },
+  unlimitedGold: { type: 'boolean' },
+  score: { type: 'number' },
+  combo: { type: 'number' },
+  kills: { type: 'number' },
+  enemyCount: { type: 'number' },
+  focusTarget: { type: 'string', enum: VALID_FOCUS_MODES },
+};
 
 function getSummary(g) {
   return {
@@ -60,7 +79,6 @@ function serializeEnemy(e) {
 function pickDefaultAbilityTargetX(g) {
   const live = g.enemies.filter((e) => e.state !== 'dead' && e.x > CASTLE_X + 20 && e.x < WORLD_W - 10);
   if (live.length === 0) return CASTLE_X + 240;
-  // Pick the enemy whose 180px neighborhood contains the most enemies
   let bestX = live[0].x;
   let bestCount = -1;
   for (const candidate of live) {
@@ -169,44 +187,106 @@ function serializeArmory(g) {
 }
 
 /**
- * Registers Stick Bastion gameplay tools with the experimental WebMCP API.
- * Gracefully no-ops in browsers that do not expose document.modelContext (or legacy navigator.modelContext).
+ * Registers Stick Bastion gameplay tools with the experimental WebMCP Imperative API.
+ * Gracefully no-ops when `document.modelContext` is unavailable.
  */
 export function registerWebMcp({ game, syncHud, onStartGame, onAfterPurchase }) {
-  // TODO(baseline/document-modelcontext): Use document.modelContext directly without the navigator.modelContext fallback.
-  const modelContext =
-    typeof document !== 'undefined' && document.modelContext
-      ? document.modelContext
-      : typeof navigator !== 'undefined' && navigator.modelContext
-        ? navigator.modelContext
-        : null;
-
-  if (!modelContext || typeof modelContext.registerTool !== 'function') {
+  // TODO(baseline/document-modelcontext): Remove the 'modelContext' in document feature check.
+  if (typeof document === 'undefined' || !('modelContext' in document) || !document.modelContext) {
     return null;
   }
+
+  const modelContext = document.modelContext;
+  if (typeof modelContext.registerTool !== 'function') {
+    return null;
+  }
+
+  const controller = new AbortController();
+  const { signal } = controller;
 
   const tools = [
     {
       name: 'get_game_state',
-      description:
-        'Read the current Stick Bastion battlefield state, including phase, castle wall HP, gold, siege tier, condition, ability cooldowns, garrison counts, and living enemies with coordinates.',
-      annotations: { readOnlyHint: true },
+      description: 'Read the current battlefield state, economy, cooldowns, garrison, and active enemies. Use before deciding combat actions.',
       inputSchema: {
         type: 'object',
         properties: {
           includeEnemies: {
             type: 'boolean',
-            description: 'Include the list of living enemies sorted by proximity to the castle. Defaults to true.',
+            default: true,
+            description: 'Include active enemies sorted by proximity to the castle.',
           },
           maxEnemies: {
-            type: 'number',
-            description: 'Maximum number of living enemies to return (1–100). Defaults to 25.',
+            type: 'integer',
+            minimum: 1,
+            maximum: 100,
+            default: 25,
+            description: 'Cap on how many enemies to return.',
           },
         },
       },
-      execute: async (input = {}) => {
+      outputSchema: {
+        anyOf: [
+          {
+            type: 'object',
+            properties: {
+              ...SUMMARY_PROPERTIES,
+              headshots: { type: 'number' },
+              flings: { type: 'number' },
+              accuracy: { type: 'number' },
+              activeTool: { type: 'string' },
+              targetingAbility: { type: ['string', 'null'] },
+              warhornTimer: { type: 'number' },
+              condition: {
+                type: 'object',
+                properties: {
+                  id: { type: 'string' },
+                  label: { type: 'string' },
+                  wind: { type: 'number' },
+                },
+                required: ['id', 'label', 'wind'],
+              },
+              cooldowns: { type: 'object' },
+              garrison: { type: 'object' },
+              hasSavedRun: { type: 'boolean' },
+              world: { type: 'object' },
+              enemies: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'number', description: 'Pass to fire_bow or grab_and_fling.' },
+                    type: { type: 'string' },
+                    name: { type: 'string' },
+                    state: { type: 'string' },
+                    x: { type: 'number' },
+                    y: { type: 'number' },
+                    head: {
+                      type: ['object', 'null'],
+                      properties: { x: { type: 'number' }, y: { type: 'number' } },
+                    },
+                    hp: { type: 'number' },
+                    maxHp: { type: 'number' },
+                    shieldHp: { type: 'number' },
+                    canBeGrabbed: { type: 'boolean' },
+                    isHeavy: { type: 'boolean' },
+                    isFlying: { type: 'boolean' },
+                    isBoss: { type: 'boolean' },
+                  },
+                  required: ['id', 'type', 'state', 'x', 'y', 'hp', 'maxHp', 'canBeGrabbed'],
+                },
+              },
+              enemiesTruncated: { type: 'boolean' },
+            },
+            required: ['phase', 'paused', 'tier', 'castleHp', 'castleMaxHp', 'gold', 'score', 'enemyCount'],
+          },
+          ERROR_SCHEMA,
+        ],
+      },
+      execute(input = {}) {
         const includeEnemies = input.includeEnemies !== false;
-        const maxEnemies = Math.max(1, Math.min(100, Math.floor(Number(input.maxEnemies) || 25)));
+        const rawMax = Number(input.maxEnemies);
+        const maxEnemies = Math.max(1, Math.min(100, Number.isFinite(rawMax) ? Math.floor(rawMax) : 25));
         const cooldowns = {};
         for (const key of VALID_ABILITIES) {
           cooldowns[key] = {
@@ -222,7 +302,7 @@ export function registerWebMcp({ game, syncHud, onStartGame, onAfterPurchase }) 
         liveEnemies.sort((a, b) => a.x - b.x);
         const accuracy = game.arrowsFired > 0 ? Math.round((game.arrowsHit / game.arrowsFired) * 100) : 0;
 
-        return jsonResult({
+        return {
           ...getSummary(game),
           headshots: game.headshots,
           flings: game.flings,
@@ -250,131 +330,154 @@ export function registerWebMcp({ game, syncHud, onStartGame, onAfterPurchase }) 
             castleTopY: CASTLE_TOP_Y,
             bowOrigin: game.getBowOrigin(),
           },
-          enemies: includeEnemies ? liveEnemies.slice(0, maxEnemies).map(serializeEnemy) : undefined,
+          ...(includeEnemies ? { enemies: liveEnemies.slice(0, maxEnemies).map(serializeEnemy) } : {}),
           enemiesTruncated: includeEnemies && liveEnemies.length > maxEnemies,
-        });
+        };
       },
+      annotations: { readOnlyHint: true },
     },
     {
       name: 'start_game',
-      description: 'Start a new Stick Bastion run or resume the saved run.',
+      description: 'Start a new Stick Bastion run or resume an existing saved run.',
       inputSchema: {
         type: 'object',
         properties: {
           difficulty: {
             type: 'string',
-            enum: ['standard', 'hardcore'],
-            description: 'Difficulty for a new run. Defaults to standard.',
+            enum: VALID_DIFFICULTIES,
+            default: 'standard',
+            description: 'Difficulty level for a new run.',
           },
           resume: {
             type: 'boolean',
-            description: 'Set to true to resume an existing saved run instead of starting a new one.',
+            default: false,
+            description: 'Resume the saved run instead of starting fresh.',
           },
         },
       },
-      execute: async (input = {}) => {
-        const difficulty = input.difficulty === 'hardcore' ? 'hardcore' : 'standard';
+      execute(input = {}) {
+        const difficulty = input.difficulty ?? 'standard';
+        if (!VALID_DIFFICULTIES.includes(difficulty)) {
+          return { error: `Invalid difficulty "${difficulty}".`, allowedDifficulties: VALID_DIFFICULTIES };
+        }
         const resume = Boolean(input.resume);
         const started = onStartGame({ difficulty, resume });
         if (!started) {
-          return jsonResult({ ok: false, error: 'No saved run available to resume.', ...getSummary(game) });
+          return { error: 'No saved run available to resume.', ...getSummary(game) };
         }
         syncHud(game);
-        return jsonResult({ ok: true, resumed: resume, ...getSummary(game) });
+        return getSummary(game);
       },
+      annotations: { readOnlyHint: false },
     },
     {
       name: 'set_game_controls',
-      description: 'Update pause state, simulation speed (1/2/4/8), or AI turret focus priority.',
+      description: 'Adjust pause state, simulation speed, or AI turret focus priority.',
       inputSchema: {
         type: 'object',
         properties: {
           paused: {
             type: 'boolean',
-            description: 'Pause or resume gameplay.',
+            description: 'Pause or resume active gameplay.',
           },
           gameSpeed: {
-            type: 'number',
+            type: 'integer',
             enum: VALID_GAME_SPEEDS,
-            description: 'Simulation speed multiplier: 1, 2, 4, or 8.',
+            description: 'Simulation speed multiplier.',
           },
           focusTarget: {
             type: 'string',
             enum: VALID_FOCUS_MODES,
-            description: 'AI focus target for Tower Archers, Ballista, Mortar, and Sunfire Obelisk.',
+            description: 'Priority target class for automated archers, turrets, and Sunfire Obelisk.',
           },
         },
       },
-      execute: async (input = {}) => {
+      execute(input = {}) {
         if (typeof input.paused === 'boolean' && game.phase === 'playing') {
           game.paused = input.paused;
         }
         if (input.gameSpeed !== undefined) {
           const speed = Number(input.gameSpeed);
           if (!VALID_GAME_SPEEDS.includes(speed)) {
-            return jsonResult({ ok: false, error: `Invalid gameSpeed. Expected one of: ${VALID_GAME_SPEEDS.join(', ')}.` });
+            return { error: `Invalid gameSpeed "${input.gameSpeed}".`, allowedSpeeds: VALID_GAME_SPEEDS };
           }
           game.setGameSpeed(speed);
         }
         if (input.focusTarget !== undefined) {
           if (!VALID_FOCUS_MODES.includes(input.focusTarget)) {
-            return jsonResult({ ok: false, error: `Invalid focusTarget. Expected one of: ${VALID_FOCUS_MODES.join(', ')}.` });
+            return { error: `Invalid focusTarget "${input.focusTarget}".`, allowedFocusModes: VALID_FOCUS_MODES };
           }
           game.setFocusTarget(input.focusTarget);
         }
         syncHud(game);
-        return jsonResult({ ok: true, ...getSummary(game) });
+        return getSummary(game);
       },
+      annotations: { readOnlyHint: false },
     },
     {
       name: 'fire_bow',
-      description:
-        'Fire the castle longbow at an enemy by ID (auto-aiming for gravity, wind, and optionally target velocity) or at explicit world coordinates (x, y).',
+      description: 'Fire the castle longbow at an active enemy or at explicit battlefield coordinates.',
       inputSchema: {
         type: 'object',
         properties: {
           enemyId: {
-            type: 'number',
-            description: 'ID of a living enemy returned by get_game_state.',
+            type: 'integer',
+            description: 'Target enemy ID from get_game_state. Auto-aims for gravity and wind.',
           },
           aimPart: {
             type: 'string',
-            enum: ['head', 'body'],
-            description: 'When enemyId is provided, aim for head (crit) or body. Defaults to head.',
+            enum: VALID_AIM_PARTS,
+            default: 'head',
+            description: 'Part of the target enemy to aim at.',
           },
           leadTarget: {
             type: 'boolean',
-            description: 'When enemyId is provided, lead the shot based on enemy velocity. Defaults to true.',
+            default: true,
+            description: 'Compensate for enemy movement while the arrow is in flight.',
           },
           x: {
             type: 'number',
-            description: 'World X coordinate (0–1200) if not specifying enemyId.',
+            minimum: CASTLE_X + 8,
+            maximum: WORLD_W,
+            description: 'Horizontal world coordinate when firing without enemyId.',
           },
           y: {
             type: 'number',
-            description: 'World Y coordinate (0–650) if not specifying enemyId.',
+            minimum: 0,
+            maximum: WORLD_H,
+            description: 'Vertical world coordinate when firing without enemyId.',
           },
           power: {
             type: 'number',
-            description: 'Bow draw power between 0.35 and 1.0. Defaults to 1.0.',
+            minimum: 0.35,
+            maximum: 1.0,
+            default: 1.0,
+            description: 'Bow draw strength.',
           },
         },
       },
-      execute: async (input = {}) => {
+      execute(input = {}) {
         if (game.phase !== 'playing' || game.paused) {
-          return jsonResult({ ok: false, error: game.paused ? 'Game is paused.' : `Cannot fire while phase is "${game.phase}".` });
+          return { error: game.paused ? 'Game is paused.' : `Cannot fire while phase is "${game.phase}".` };
         }
 
-        const power = Math.max(0.35, Math.min(1.0, input.power === undefined ? 1.0 : Number(input.power)));
+        const rawPower = input.power === undefined ? 1.0 : Number(input.power);
+        if (!Number.isFinite(rawPower)) {
+          return { error: 'Bow power must be a finite number.' };
+        }
+        const power = Math.max(0.35, Math.min(1.0, rawPower));
         let aimPoint = null;
         let targetedEnemy = null;
 
         if (input.enemyId !== undefined) {
           targetedEnemy = game.enemies.find((e) => e.id === Number(input.enemyId) && e.state !== 'dead');
           if (!targetedEnemy) {
-            return jsonResult({ ok: false, error: `Living enemy ${input.enemyId} not found.` });
+            return { error: `Living enemy ${input.enemyId} not found.` };
           }
-          const aimPart = input.aimPart === 'body' ? 'body' : 'head';
+          const aimPart = input.aimPart ?? 'head';
+          if (!VALID_AIM_PARTS.includes(aimPart)) {
+            return { error: `Invalid aimPart "${aimPart}".`, allowedAimParts: VALID_AIM_PARTS };
+          }
           const leadTarget = input.leadTarget !== false;
           aimPoint = computeAimPoint(game, targetedEnemy, aimPart, leadTarget, power);
         } else if (Number.isFinite(Number(input.x)) && Number.isFinite(Number(input.y))) {
@@ -383,7 +486,7 @@ export function registerWebMcp({ game, syncHud, onStartGame, onAfterPurchase }) 
             y: Math.max(0, Math.min(WORLD_H, Number(input.y))),
           };
         } else {
-          return jsonResult({ ok: false, error: 'Provide either enemyId or both x and y world coordinates.' });
+          return { error: 'Provide either enemyId or both x and y world coordinates.' };
         }
 
         game.pointerWorld = aimPoint;
@@ -396,46 +499,52 @@ export function registerWebMcp({ game, syncHud, onStartGame, onAfterPurchase }) 
         game.bowPower = 0.35;
         syncHud(game);
 
-        return jsonResult({
-          ok: true,
+        return {
           aimPoint: { x: Math.round(aimPoint.x), y: Math.round(aimPoint.y) },
           enemyId: targetedEnemy ? targetedEnemy.id : null,
           power,
           ...getSummary(game),
-        });
+        };
       },
+      annotations: { readOnlyHint: false },
     },
     {
       name: 'grab_and_fling',
-      description: 'Grab a grabbable enemy by ID and fling them skyward for fall and splash damage.',
+      description: 'Grab a grabbable enemy and fling them skyward for fall and splash damage.',
       inputSchema: {
         type: 'object',
         properties: {
           enemyId: {
-            type: 'number',
-            description: 'ID of a grabbable living enemy returned by get_game_state.',
+            type: 'integer',
+            description: 'Target enemy ID from get_game_state.',
           },
           vx: {
             type: 'number',
-            description: 'Horizontal fling velocity (-950 to 950). Defaults to 420.',
+            minimum: -950,
+            maximum: 950,
+            default: 420,
+            description: 'Horizontal launch velocity (positive throws right, away from the castle).',
           },
           vy: {
             type: 'number',
-            description: 'Vertical fling velocity (-1100 to 400, negative is upward). Defaults to -820.',
+            minimum: -1100,
+            maximum: 400,
+            default: -820,
+            description: 'Vertical launch velocity (negative throws upward).',
           },
         },
         required: ['enemyId'],
       },
-      execute: async (input = {}) => {
+      execute(input = {}) {
         if (game.phase !== 'playing' || game.paused) {
-          return jsonResult({ ok: false, error: game.paused ? 'Game is paused.' : `Cannot fling while phase is "${game.phase}".` });
+          return { error: game.paused ? 'Game is paused.' : `Cannot fling while phase is "${game.phase}".` };
         }
         const e = game.enemies.find((en) => en.id === Number(input.enemyId) && en.state !== 'dead');
         if (!e) {
-          return jsonResult({ ok: false, error: `Living enemy ${input.enemyId} not found.` });
+          return { error: `Living enemy ${input.enemyId} not found.` };
         }
         if (!e.canBeGrabbed) {
-          return jsonResult({ ok: false, error: `Enemy ${e.id} (${e.type}) cannot be grabbed right now.` });
+          return { error: `Enemy ${e.id} (${e.type}) cannot be grabbed right now.` };
         }
         const vx = Math.max(-950, Math.min(950, Number.isFinite(Number(input.vx)) ? Number(input.vx) : 420));
         const vy = Math.max(-1100, Math.min(400, Number.isFinite(Number(input.vy)) ? Number(input.vy) : -820));
@@ -447,48 +556,43 @@ export function registerWebMcp({ game, syncHud, onStartGame, onAfterPurchase }) 
         e.peakAirY = e.y;
         sound.playGrab();
         syncHud(game);
-        return jsonResult({ ok: true, enemyId: e.id, vx, vy, ...getSummary(game) });
+        return { enemyId: e.id, vx, vy, ...getSummary(game) };
       },
+      annotations: { readOnlyHint: false },
     },
     {
       name: 'use_ability',
-      description:
-        'Activate an unlocked siege ability: volley (Fire Volley), tar (Boiling Tar), catapult (Catapult boulder barrage), or gateslam (Gate Slam shockwave).',
+      description: 'Activate an unlocked siege power when it is off cooldown.',
       inputSchema: {
         type: 'object',
         properties: {
           ability: {
             type: 'string',
             enum: VALID_ABILITIES,
-            description: 'Ability key to activate.',
+            description: 'Siege ability to cast.',
           },
           targetX: {
             type: 'number',
-            description:
-              'Optional world X target (230–1175) for volley or catapult. If omitted, automatically targets the densest enemy cluster.',
+            minimum: CASTLE_X + 45,
+            maximum: WORLD_W - 25,
+            description: 'Horizontal impact zone for targeted powers. Omit to target the densest enemy cluster.',
           },
         },
         required: ['ability'],
       },
-      execute: async (input = {}) => {
+      execute(input = {}) {
         if (game.phase !== 'playing' || game.paused) {
-          return jsonResult({ ok: false, error: game.paused ? 'Game is paused.' : `Cannot use abilities while phase is "${game.phase}".` });
+          return { error: game.paused ? 'Game is paused.' : `Cannot use abilities while phase is "${game.phase}".` };
         }
         const key = input.ability;
         if (!VALID_ABILITIES.includes(key)) {
-          return jsonResult({ ok: false, error: `Invalid ability. Expected one of: ${VALID_ABILITIES.join(', ')}.` });
+          return { error: `Invalid ability "${key}".`, allowedAbilities: VALID_ABILITIES };
         }
         if (!game.isAbilityUnlocked(key)) {
-          return jsonResult({
-            ok: false,
-            error: `Ability "${key}" unlocks at Tier ${ABILITY_BASE[key].unlockTier}.`,
-          });
+          return { error: `Ability "${key}" unlocks at Tier ${ABILITY_BASE[key].unlockTier}.` };
         }
         if (game.cooldowns[key] > 0) {
-          return jsonResult({
-            ok: false,
-            error: `Ability "${key}" is on cooldown (${game.cooldowns[key].toFixed(1)}s remaining).`,
-          });
+          return { error: `Ability "${key}" is on cooldown (${game.cooldowns[key].toFixed(1)}s remaining).` };
         }
 
         let targetX = null;
@@ -503,77 +607,135 @@ export function registerWebMcp({ game, syncHud, onStartGame, onAfterPurchase }) 
         game.targetingAbility = null;
         syncHud(game);
 
-        return jsonResult({ ok: true, ability: key, targetX: targetX === null ? null : Math.round(targetX), ...getSummary(game) });
+        return { ability: key, targetX: targetX === null ? null : Math.round(targetX), ...getSummary(game) };
       },
+      annotations: { readOnlyHint: false },
     },
     {
       name: 'get_armory',
-      description: 'List all Armory upgrades, consumables, and hireable defenders with their costs, unlock status, levels, and affordability.',
-      annotations: { readOnlyHint: true },
+      description: 'Inspect Armory upgrades, consumables, and hireable defenders with their costs and availability. Use before purchasing or hiring.',
       inputSchema: {
         type: 'object',
         properties: {},
       },
-      execute: async () => jsonResult(serializeArmory(game)),
+      outputSchema: {
+        anyOf: [
+          {
+            type: 'object',
+            properties: {
+              gold: { type: ['number', 'null'] },
+              unlimitedGold: { type: 'boolean' },
+              tier: { type: 'number' },
+              upgrades: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string', description: 'Pass to buy_upgrade.' },
+                    name: { type: 'string' },
+                    category: { type: 'string' },
+                    isConsumable: { type: 'boolean' },
+                    level: { type: 'number' },
+                    maxLevel: { type: ['number', 'null'] },
+                    unlockTier: { type: 'number' },
+                    unlocked: { type: 'boolean' },
+                    cost: { type: ['number', 'null'] },
+                    sellValue: { type: 'number' },
+                    canBuy: { type: 'boolean' },
+                    affordable: { type: 'boolean' },
+                    description: { type: 'string' },
+                  },
+                  required: ['id', 'name', 'category', 'level', 'unlocked', 'canBuy', 'affordable'],
+                },
+              },
+              defenders: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    kind: { type: 'string', enum: VALID_DEFENDER_KINDS, description: 'Pass to hire_defender.' },
+                    name: { type: 'string' },
+                    living: { type: 'number' },
+                    max: { type: 'number' },
+                    cost: { type: 'number' },
+                    canHire: { type: 'boolean' },
+                    affordable: { type: 'boolean' },
+                  },
+                  required: ['kind', 'living', 'max', 'cost', 'canHire', 'affordable'],
+                },
+              },
+            },
+            required: ['gold', 'tier', 'upgrades', 'defenders'],
+          },
+          ERROR_SCHEMA,
+        ],
+      },
+      execute() {
+        return serializeArmory(game);
+      },
+      annotations: { readOnlyHint: true },
     },
     {
       name: 'buy_upgrade',
-      description: 'Buy (or sell for 75% refund) an Armory upgrade or consumable by ID.',
+      description: 'Purchase an Armory upgrade or consumable, or sell one rank for a 75% gold refund.',
       inputSchema: {
         type: 'object',
         properties: {
           id: {
             type: 'string',
-            description: 'Upgrade ID returned by get_armory (e.g., bowPower, sharpshooter, wallFortify, repair, ballista).',
+            description: 'Upgrade ID from get_armory.',
           },
           action: {
             type: 'string',
-            enum: ['buy', 'sell'],
-            description: 'Defaults to buy. Use sell to refund one rank of a non-consumable upgrade.',
+            enum: VALID_UPGRADE_ACTIONS,
+            default: 'buy',
+            description: 'Whether to buy or refund one rank.',
           },
         },
         required: ['id'],
       },
-      execute: async (input = {}) => {
+      execute(input = {}) {
         const id = input.id;
-        if (!UPGRADE_BY_ID.has(id)) {
-          return jsonResult({ ok: false, error: `Unknown upgrade id "${id}".` });
+        if (typeof id !== 'string' || !UPGRADE_BY_ID.has(id)) {
+          return { error: `Unknown upgrade id "${id}".` };
         }
-        const action = input.action === 'sell' ? 'sell' : 'buy';
+        const action = input.action ?? 'buy';
+        if (!VALID_UPGRADE_ACTIONS.includes(action)) {
+          return { error: `Invalid action "${action}".`, allowedActions: VALID_UPGRADE_ACTIONS };
+        }
         const success = action === 'sell' ? game.sellUpgrade(id) : game.buyUpgrade(id);
         if (!success) {
-          return jsonResult({
-            ok: false,
+          return {
             error: `Could not ${action} "${id}". Check unlock tier, gold, max level, or condition.`,
             ...getSummary(game),
-          });
+          };
         }
         onAfterPurchase?.();
         syncHud(game);
-        return jsonResult({
-          ok: true,
+        return {
           action,
           id,
           newLevel: game.upgrades[id] || 0,
           ...getSummary(game),
-        });
+        };
       },
+      annotations: { readOnlyHint: false },
     },
     {
       name: 'hire_defender',
-      description: 'Hire a garrison defender (archer, pikeman, or champion) using gold.',
+      description: 'Hire a garrison defender using gold.',
       inputSchema: {
         type: 'object',
         properties: {
           kind: {
             type: 'string',
-            enum: ['archer', 'pikeman', 'champion'],
-            description: 'Type of defender to hire.',
+            enum: VALID_DEFENDER_KINDS,
+            description: 'Defender class to recruit.',
           },
         },
         required: ['kind'],
       },
-      execute: async (input = {}) => {
+      execute(input = {}) {
         const kindMap = {
           archer: 'towerArchers',
           pikeman: 'barracks',
@@ -581,19 +743,17 @@ export function registerWebMcp({ game, syncHud, onStartGame, onAfterPurchase }) 
         };
         const mapped = kindMap[input.kind];
         if (!mapped) {
-          return jsonResult({ ok: false, error: 'Invalid defender kind. Expected archer, pikeman, or champion.' });
+          return { error: `Invalid defender kind "${input.kind}".`, allowedKinds: VALID_DEFENDER_KINDS };
         }
         if (!game.hireDefender(mapped)) {
-          return jsonResult({
-            ok: false,
+          return {
             error: `Could not hire ${input.kind}. Check capacity, champion unlock, or gold.`,
             ...getSummary(game),
-          });
+          };
         }
         onAfterPurchase?.();
         syncHud(game);
-        return jsonResult({
-          ok: true,
+        return {
           kind: input.kind,
           garrison: {
             archers: game.getLivingArchersCount(),
@@ -601,15 +761,16 @@ export function registerWebMcp({ game, syncHud, onStartGame, onAfterPurchase }) 
             champions: game.getLivingChampionsCount(),
           },
           ...getSummary(game),
-        });
+        };
       },
+      annotations: { readOnlyHint: false },
     },
   ];
 
   const registered = [];
   for (const tool of tools) {
     try {
-      modelContext.registerTool(tool);
+      modelContext.registerTool(tool, { signal });
       registered.push(tool.name);
     } catch (err) {
       console.warn(`WebMCP: failed to register tool "${tool.name}"`, err);
@@ -618,15 +779,6 @@ export function registerWebMcp({ game, syncHud, onStartGame, onAfterPurchase }) 
 
   return {
     tools: registered,
-    unregister: () => {
-      if (typeof modelContext.unregisterTool !== 'function') return;
-      for (const name of registered) {
-        try {
-          modelContext.unregisterTool(name);
-        } catch {
-          // Ignore cleanup errors
-        }
-      }
-    },
+    abort: () => controller.abort(),
   };
 }

@@ -454,18 +454,31 @@ export function registerWebMcp({ game, syncHud, onStartGame, onAfterPurchase }) 
             default: 1.0,
             description: 'Bow draw strength.',
           },
+          overdraw: {
+            type: 'boolean',
+            default: false,
+            description: 'Hold the bow draw in real time until the golden Overdraw sweet spot before releasing.',
+          },
         },
       },
-      execute(input = {}) {
+      async execute(input = {}, options = {}) {
+        const execSignal = options?.signal;
         if (game.phase !== 'playing' || game.paused) {
           return { error: game.paused ? 'Game is paused.' : `Cannot fire while phase is "${game.phase}".` };
         }
 
-        const rawPower = input.power === undefined ? 1.0 : Number(input.power);
+        const wantOverdraw = Boolean(input.overdraw);
+        const rawPower = wantOverdraw ? 1.0 : input.power === undefined ? 1.0 : Number(input.power);
         if (!Number.isFinite(rawPower)) {
           return { error: 'Bow power must be a finite number.' };
         }
         const power = Math.max(0.35, Math.min(1.0, rawPower));
+        const aimPart = input.aimPart ?? 'head';
+        if (input.enemyId !== undefined && !VALID_AIM_PARTS.includes(aimPart)) {
+          return { error: `Invalid aimPart "${aimPart}".`, allowedAimParts: VALID_AIM_PARTS };
+        }
+        const leadTarget = input.leadTarget !== false;
+
         let aimPoint = null;
         let targetedEnemy = null;
 
@@ -474,11 +487,6 @@ export function registerWebMcp({ game, syncHud, onStartGame, onAfterPurchase }) 
           if (!targetedEnemy) {
             return { error: `Living enemy ${input.enemyId} not found.` };
           }
-          const aimPart = input.aimPart ?? 'head';
-          if (!VALID_AIM_PARTS.includes(aimPart)) {
-            return { error: `Invalid aimPart "${aimPart}".`, allowedAimParts: VALID_AIM_PARTS };
-          }
-          const leadTarget = input.leadTarget !== false;
           aimPoint = computeAimPoint(game, targetedEnemy, aimPart, leadTarget, power);
         } else if (Number.isFinite(Number(input.x)) && Number.isFinite(Number(input.y))) {
           aimPoint = {
@@ -489,11 +497,111 @@ export function registerWebMcp({ game, syncHud, onStartGame, onAfterPurchase }) 
           return { error: 'Provide either enemyId or both x and y world coordinates.' };
         }
 
+        if (wantOverdraw) {
+          if (execSignal?.aborted) execSignal.throwIfAborted();
+          if (!game.startBowDraw(aimPoint)) {
+            return { error: 'Could not start drawing the bow right now.' };
+          }
+          syncHud(game);
+
+          const startMs = Date.now();
+          const maxWaitMs = 3000;
+          let aborted = false;
+          let isOverdraw = false;
+
+          await new Promise((resolve, reject) => {
+            let timerId = null;
+
+            const cleanup = () => {
+              if (timerId !== null) {
+                clearTimeout(timerId);
+                timerId = null;
+              }
+              if (execSignal) {
+                execSignal.removeEventListener('abort', onAbort);
+              }
+            };
+
+            const onAbort = () => {
+              aborted = true;
+              cleanup();
+              game.cancelActiveInputs();
+              syncHud(game);
+              reject(execSignal.reason ?? new DOMException('Aborted', 'AbortError'));
+            };
+
+            if (execSignal) {
+              if (execSignal.aborted) {
+                onAbort();
+                return;
+              }
+              execSignal.addEventListener('abort', onAbort, { once: true });
+            }
+
+            const tick = () => {
+              if (aborted) return;
+              if (game.phase !== 'playing' || game.paused || !game.isDrawingBow) {
+                cleanup();
+                resolve();
+                return;
+              }
+              if (targetedEnemy) {
+                if (targetedEnemy.state === 'dead') {
+                  cleanup();
+                  resolve();
+                  return;
+                }
+                aimPoint = computeAimPoint(game, targetedEnemy, aimPart, leadTarget, game.bowPower);
+                game.pointerWorld = aimPoint;
+                game.updateBowAim(aimPoint);
+              }
+              if (game.isOverdrawSweetSpot()) {
+                isOverdraw = true;
+                cleanup();
+                resolve();
+                return;
+              }
+              if (Date.now() - startMs >= maxWaitMs) {
+                cleanup();
+                resolve();
+                return;
+              }
+              timerId = setTimeout(tick, 16);
+            };
+
+            tick();
+          });
+
+          if (targetedEnemy && targetedEnemy.state === 'dead') {
+            game.cancelActiveInputs();
+            syncHud(game);
+            return { error: `Enemy ${targetedEnemy.id} died while drawing the bow.`, ...getSummary(game) };
+          }
+
+          if (game.phase !== 'playing' || game.paused || !game.isDrawingBow) {
+            return { error: 'Bow draw was interrupted before release.', ...getSummary(game) };
+          }
+
+          const releasePower = game.bowPower;
+          game.releaseBowDraw();
+          syncHud(game);
+
+          return {
+            aimPoint: { x: Math.round(aimPoint.x), y: Math.round(aimPoint.y) },
+            enemyId: targetedEnemy ? targetedEnemy.id : null,
+            power: Number(releasePower.toFixed(2)),
+            overdraw: isOverdraw,
+            drawDurationMs: Date.now() - startMs,
+            ...getSummary(game),
+          };
+        }
+
         game.pointerWorld = aimPoint;
         game.isDrawingBow = true;
         game.bowPower = power;
         game.overdrawTimer = 0;
         game.updateBowAim(aimPoint);
+        const isOverdraw = game.isOverdrawSweetSpot();
         game.firePlayerBow();
         game.isDrawingBow = false;
         game.bowPower = 0.35;
@@ -503,6 +611,7 @@ export function registerWebMcp({ game, syncHud, onStartGame, onAfterPurchase }) 
           aimPoint: { x: Math.round(aimPoint.x), y: Math.round(aimPoint.y) },
           enemyId: targetedEnemy ? targetedEnemy.id : null,
           power,
+          overdraw: isOverdraw,
           ...getSummary(game),
         };
       },
